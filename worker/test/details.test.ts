@@ -387,6 +387,14 @@ describe('runDetails', () => {
       });
     });
 
+    it('in day mode, does not count a timed-out re-fetch of a message that already has its detail', async () => {
+      const filled = due('refill', { status: 'SUCCESS', unpriced: 1, detail_fetched_at: '2026-10-05T11:17:00.000Z', next_check_at: null });
+      await store.upsertListRows(env.DB, [filled], []);
+      const timeout = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      const ccip = fakeCcip({ details: { refill: timeout } });
+      await expect(runDetails(harness({ now: NOW, ccip }).c, { day: '2026-10-05' })).resolves.toBeUndefined();
+    });
+
     it('in day mode, does not count a 404, since the API has no detail to retry for', async () => {
       await store.upsertListRows(env.DB, [due('missing')], []);
       await expect(runDetails(harness({ now: NOW, ccip: fakeCcip({ details: {} }) }).c, { day: '2026-10-05' })).resolves.toBeUndefined();
