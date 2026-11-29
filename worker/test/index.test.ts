@@ -45,6 +45,6 @@ describe('runJobsFor', () => {
     // #when
     const crons = Object.keys(JOBS).sort();
     // #then
-    expect(crons).toEqual(['* * * * *', '*/5 * * * *', '0 * * * *', '0 6 * * *', '50 0 * * *', '7 0 * * *']);
+    expect(crons).toEqual(['* * * * *', '*/5 * * * *', '0 * * * *', '0 6 * * *', '7 0 * * *']);
   });
 });
