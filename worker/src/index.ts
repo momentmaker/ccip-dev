@@ -28,6 +28,7 @@ export const JOBS: Readonly<Record<string, Job[]>> = {
     ['passport', runPassport],
   ],
   '7 0 * * *': [['finalize', (c) => runFinalize(c, 'early')]],
+  '50 0 * * *': [['finalize', (c) => runFinalize(c, 'early')]],
   [`0 ${LATE_FINALIZE_HOUR_UTC} * * *`]: [['finalize', (c) => runFinalize(c, 'late')]],
 };
 
