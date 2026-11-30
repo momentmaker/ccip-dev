@@ -1,6 +1,6 @@
-import type { CheckResult, PassportPostRecord, StoredReading, WireLog, WireUnitState } from '@ccip-dev/core';
+import { addDays, type CheckResult, type PassportPostRecord, type SquadsMatch, type SquadsVaultCache, type StoredReading, type WireLog, type WireUnitState } from '@ccip-dev/core';
 import { broadcastKey } from '@ccip-dev/core/broadcasts';
-import { chunks, placeholders } from './store';
+import { chunks, getMeta, placeholders, setMeta } from './store';
 
 /** D1 binds at most 100 parameters per statement. */
 const PARAMS = 90;
@@ -399,4 +399,53 @@ export async function clearPassport(db: D1Database): Promise<void> {
     ...['passport_chains', 'passport_rows', 'passport_units', 'passport_changes', 'passport_posts'].map((t) => db.prepare(`DELETE FROM ${t}`)),
     db.prepare("DELETE FROM meta WHERE key >= 'passport:' AND key < 'passport;'"),
   ]);
+}
+
+const squadsKey = (vault: string) => `passport:squads:${vault}`;
+
+/** KTD9: each Squads vault's proven multisig in its own meta key, read once per vault per reading. */
+export function squadsVaultCache(db: D1Database): SquadsVaultCache {
+  return {
+    get: async (vault) => {
+      const stored = await getMeta(db, squadsKey(vault));
+      return stored === null ? null : (JSON.parse(stored) as SquadsMatch);
+    },
+    put: (vault, match) => setMeta(db, squadsKey(vault), JSON.stringify(match)),
+  };
+}
+
+/** One Solana row's latest dry reading. */
+export interface SolanaDryRow {
+  address: string;
+  reading: StoredReading;
+}
+
+/**
+ * KTD5: with PASSPORT_SOLANA dry, Solana's chain state and readings live in the archive bucket, one file a day, and never
+ * in the passport tables. `rows` holds each row's latest reading, as passport_rows would.
+ */
+export interface SolanaDryState {
+  day: string;
+  chain: ChainState | null;
+  rows: SolanaDryRow[];
+}
+
+export const SOLANA_DRY_STATE_PREFIX = 'passport-solana-dry/state/';
+const solanaDryKey = (day: string) => `${SOLANA_DRY_STATE_PREFIX}${day}.json`;
+
+async function readSolanaDry(bucket: R2Bucket, day: string): Promise<SolanaDryState | null> {
+  const object = await bucket.get(solanaDryKey(day));
+  return object === null ? null : ((await object.json()) as SolanaDryState);
+}
+
+/** The day's dry state; on a day with none yet, the day before's chain state and readings carry over, as the tables would. */
+export async function loadSolanaDryState(bucket: R2Bucket, day: string): Promise<SolanaDryState> {
+  const today = await readSolanaDry(bucket, day);
+  if (today !== null) return today;
+  const before = await readSolanaDry(bucket, addDays(day, -1));
+  return { day, chain: before?.chain ?? null, rows: before?.rows ?? [] };
+}
+
+export async function saveSolanaDryState(bucket: R2Bucket, state: SolanaDryState): Promise<void> {
+  await bucket.put(solanaDryKey(state.day), JSON.stringify(state), { httpMetadata: { contentType: 'application/json; charset=utf-8' } });
 }

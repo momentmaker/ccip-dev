@@ -25,6 +25,8 @@ export const EVENTS_DAYS = 60;
 export const LATEST_EVENTS = 10;
 /** With PASSPORT dry the files go to ARCHIVE under this prefix (KTD20). */
 export const DRY_PREFIX = 'passport-dry/';
+/** With PASSPORT_SOLANA dry the write-free evaluation with Solana read goes to ARCHIVE under this prefix (KTD5). */
+export const SOLANA_DRY_PREFIX = 'passport-solana-dry/';
 /** A stored price older than this prices no per-hour figure: the prices job refreshes only keys that messages touch. */
 const PRICE_FRESH_MS = 86_400_000;
 
@@ -45,7 +47,8 @@ export interface PublishGroup {
 }
 
 export interface Publication {
-  mode: PassportMode;
+  /** `solana-dry` is the write-free evaluation with Solana read, which only the archive sees. */
+  mode: PassportMode | 'solana-dry';
   day: string;
   since: string;
   refs: ReadonlyMap<string, ChainRef>;
@@ -54,10 +57,13 @@ export interface Publication {
 
 const keyOf = (r: PublishRow) => rowKey(r.registry.chain, r.registry.address);
 const ZERO_ADDRESS = /^0x0+$/;
+/** Solana's default key: a registry entry with no pool. */
+const SOLANA_NO_KEY = '11111111111111111111111111111111';
 
 /**
  * KTD19: writes passport.json, the sixteen passport/<h>.json shards and passport-events.json once each, then asks for a
- * site build. With PASSPORT dry the same files go to ARCHIVE under DRY_PREFIX and no build is asked for.
+ * site build. With PASSPORT dry the same files go to ARCHIVE under DRY_PREFIX, and Solana's dry evaluation under
+ * SOLANA_DRY_PREFIX; neither asks for a build.
  */
 export async function publishPassport(c: RunContext, p: Publication): Promise<void> {
   const db = c.env.DB;
@@ -72,7 +78,7 @@ export async function publishPassport(c: RunContext, p: Publication): Promise<vo
   const from = addDays(p.day, -EVENTS_DAYS);
   const events = eventsOf(await passportStore.postsSince(db, from), tokens);
 
-  const [bucket, prefix] = p.mode === 'on' ? [c.env.PUBLIC, ''] : [c.env.ARCHIVE, DRY_PREFIX];
+  const [bucket, prefix] = p.mode === 'on' ? [c.env.PUBLIC, ''] : [c.env.ARCHIVE, p.mode === 'solana-dry' ? SOLANA_DRY_PREFIX : DRY_PREFIX];
   const put = (name: string, body: Record<string, unknown>) => putJson(bucket, name, body, TTL.passport, now, prefix);
   const head = { day: p.day, since: p.since };
   const newestDay = events[0]?.day;
@@ -180,7 +186,7 @@ const indexLine = ({ rows, log: _log, ...line }: PassportToken) => ({ ...line, a
 function poolOf(stored: passportStore.StoredRow | undefined): string | null {
   if (!stored?.reading) return null;
   const { pool } = passportStore.readingOf(stored)!.settings;
-  return ZERO_ADDRESS.test(pool) ? null : pool;
+  return ZERO_ADDRESS.test(pool) || pool === SOLANA_NO_KEY ? null : pool;
 }
 
 type Beside = (result: CheckResult) => PassportStatementView[];

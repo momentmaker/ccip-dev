@@ -113,3 +113,38 @@ describe('clearPassport', () => {
     }).toEqual({ rows: 0, states: 0, since: null, other: '1' });
   });
 });
+
+describe('squadsVaultCache', () => {
+  const VAULT = '8trS7JTXGHrHmzE5UUnV1iJ11ipK3tkFZESHdeK2JETn';
+
+  it('gives back a stored match for the vault, keyed by its exact base58 text', async () => {
+    // #given
+    const cache = passportStore.squadsVaultCache(env.DB);
+    await cache.put(VAULT, { multisig: '5CSq8vgDr1QhcVjYD4Dwu4qd8m1WpUQ8BGS3Z1vzzcFq', vaultIndex: 0 });
+    // #when
+    const found = [await cache.get(VAULT), await cache.get(VAULT.toLowerCase())];
+    // #then
+    expect(found).toEqual([{ multisig: '5CSq8vgDr1QhcVjYD4Dwu4qd8m1WpUQ8BGS3Z1vzzcFq', vaultIndex: 0 }, null]);
+  });
+});
+
+describe('Solana dry state', () => {
+  const SOLANA = '124615329519749607';
+  const SOLANA_STATE: passportStore.ChainState = { chain: SOLANA, lastBlock: 475_594_797, okDay: DAY, failures: 0, transport: null, triedDay: DAY, attempts: 1 };
+
+  it('carries the day before\'s chain state and readings into a day with no file yet', async () => {
+    // #given
+    await passportStore.saveSolanaDryState(env.ARCHIVE, { day: DAY, chain: SOLANA_STATE, rows: [{ address: 'LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L', reading: reading('LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L') }] });
+    // #when
+    const next = await passportStore.loadSolanaDryState(env.ARCHIVE, '2026-11-25');
+    // #then
+    expect({ day: next.day, chain: next.chain, rows: next.rows.map((r) => r.address) }).toEqual({ day: '2026-11-25', chain: SOLANA_STATE, rows: ['LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L'] });
+  });
+
+  it('starts empty with no file for the day or the day before', async () => {
+    // #when
+    const state = await passportStore.loadSolanaDryState(env.ARCHIVE, DAY);
+    // #then
+    expect(state).toEqual({ day: DAY, chain: null, rows: [] });
+  });
+});
