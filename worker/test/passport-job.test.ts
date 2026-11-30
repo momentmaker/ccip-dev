@@ -79,7 +79,7 @@ interface ChainSpec {
   storageRoots?: Record<string, string>;
   chainId?: number;
   hiccups?: Partial<Record<string, EvmHiccup[]>>;
-  onRequest?: (method: string) => void;
+  onRequest?: (method: string, url: string) => void;
   blockAt?: string;
 }
 
@@ -97,7 +97,7 @@ function chainRoute(spec: ChainSpec, day: string): FakeRoute {
   });
   return (url, init) => {
     if (url !== RPC[spec.chain.name] && url !== PROOFS[spec.chain.name]) return undefined;
-    spec.onRequest?.((JSON.parse(String(init?.body)) as { method: string }).method);
+    spec.onRequest?.((JSON.parse(String(init?.body)) as { method: string }).method, url);
     return fake(url, init);
   };
 }
@@ -367,8 +367,9 @@ describe('runPassport reviewed Safe modules', () => {
   const PINS: ReviewedModules = { 1: { [MODULE]: { mastercopy: MASTERCOPY, storageRoot: PINNED_ROOT, reviewBlock: BLOCK - 100, reviewDate: D1, targets: [] } } };
   const GET_MODULES = `0xcc2f8452${word('0x1')}${word('0xa')}`;
   const modulesAnswer = `0x${word('0x40')}${word('0x1')}${word('0x1')}${word(MODULE)}` as RecordedCall;
-  const moduleDay = (day: string, hour: number, reviewedModules: ReviewedModules, root = READ_ROOT) => run(at(day, hour), () => [ETH_LANES, chainRoute({
+  const moduleDay = (day: string, hour: number, reviewedModules: ReviewedModules, root = READ_ROOT, onRequest?: ChainSpec['onRequest']) => run(at(day, hour), () => [ETH_LANES, chainRoute({
     chain: ETHEREUM,
+    onRequest,
     calls: { ...burnMintCalls(SAFE), [evmCallKey(SAFE, GET_MODULES)]: modulesAnswer },
     storage: BURN_MINT.storage,
     code: { [MODULE]: `0x363d3d373d3d3d363d73${MASTERCOPY.slice(2)}5af43d82803e903d91602b57fd5bf3` },
@@ -395,6 +396,16 @@ describe('runPassport reviewed Safe modules', () => {
     const { alerts } = await changedModuleDay(D1, 2);
     // #then
     expect(moduleAlerts(alerts)).toEqual([]);
+  });
+
+  it("reads a module's storage root only from Ethereum's proof endpoint", async () => {
+    // #given
+    await seedBurnMint();
+    const proofUrls: string[] = [];
+    // #when
+    await moduleDay(D1, 1, PINS, READ_ROOT, (method, url) => method === 'eth_getProof' && proofUrls.push(url));
+    // #then
+    expect([...new Set(proofUrls)]).toEqual([PROOFS[ETHEREUM.name]]);
   });
 
   it('AE5: a single key stored "not readable" under the previous method that reads clear once its module is pinned is re-classified and posts nothing', async () => {

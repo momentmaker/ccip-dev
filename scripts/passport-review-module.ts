@@ -382,6 +382,7 @@ function disqualify(facts: ModuleReviewFacts, m: ModuleFacts, state: ModuleState
   for (const a of state.allowances) reasons.push(`SetAllowance for ${a.key} at block ${a.block}`);
   if (state.owner !== facts.safe) reasons.push(`the module's owner ${state.owner ?? 'unknown'} is not the Safe`);
   if (state.avatar !== facts.safe) reasons.push(`the module's avatar ${state.avatar ?? 'unknown'} is not the Safe`);
+  if (state.target !== facts.safe) reasons.push(`the module's target ${state.target ?? 'unknown'} is not the Safe`);
   for (const p of permissions) {
     const what = `${p.target}${p.selector === null ? ' (whole target)' : ` ${p.selector}`} for role ${p.role}`;
     if (p.options > 0) reasons.push(`${what} has execution options ${p.options}`);

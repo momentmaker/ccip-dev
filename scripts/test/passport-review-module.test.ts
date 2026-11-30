@@ -181,6 +181,51 @@ describe('disqualifiers', () => {
     expect(reasons(withModule(facts, addLogs(scope, allow)))).toEqual([expect.stringContaining(`target ${SAFE} is the Safe`)]);
   });
 
+  it.each([
+    ['OwnershipTransferred', 'owner'],
+    ['AvatarSet', 'avatar'],
+    ['TargetSet', 'target'],
+  ] as const)('refuses a module whose %s names another address as its %s', (event, field) => {
+    // #given
+    const facts = magpie();
+    const moved = { ...log(event, [], block(facts)), topics: [ROLES_TOPICS[event], `0x${word(SAFE)}`, `0x${word(TARGET)}`] };
+    // #when #then
+    expect(reasons(withModule(facts, addLogs(moved)))).toEqual([`the module's ${field} ${TARGET} is not the Safe`]);
+  });
+
+  it('refuses a whole-target clearance on a contract that answers typeAndVersion()', () => {
+    // #given
+    const facts = magpie();
+    const allow = log('AllowTarget', [word(ROLE), word(TARGET), uint(0)], block(facts));
+    const probed = (m: ModuleFacts): ModuleFacts => ({ ...addLogs(allow)(m), targets: { ...m.targets, [TARGET]: { typeAndVersion: 'BurnMintTokenPool 1.5.1', owner: SAFE } } });
+    // #when #then
+    expect(reasons(withModule(facts, probed))).toEqual([expect.stringContaining('clears a whole CCIP contract (BurnMintTokenPool 1.5.1)')]);
+  });
+
+  it('refuses a module whose storage root was not read', () => {
+    // #given
+    const facts = withModule(magpie(), (m) => ({ ...m, storageRoot: null }));
+    // #when #then
+    expect(reasons(facts)).toEqual(['the storage root was not read at the review block']);
+  });
+
+  it('refuses a simulation that reverts', () => {
+    // #given
+    const facts = withModule(magpie(), (m) => ({ ...m, simulation: { ...(m.simulation as Extract<ModuleFacts['simulation'], { post: unknown }>), reverted: true } }));
+    // #when #then
+    expect(reasons(facts)).toEqual([expect.stringContaining('reverts at block')]);
+  });
+
+  it('leaves out of the pin a function permission on a target that was never scoped', () => {
+    // #given
+    const facts = magpie();
+    const dormant = log('AllowFunction', [word(ROLE), word(TARGET), selectorWord(SELECTOR), uint(0)], block(facts));
+    // #when
+    const [review] = reviewSafe(withModule(facts, addLogs(dormant)));
+    // #then
+    expect(review!.pin!.targets).not.toContain(TARGET);
+  });
+
   it('refuses an event it does not decode, and names it', () => {
     // #given
     const facts = magpie();

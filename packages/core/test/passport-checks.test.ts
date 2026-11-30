@@ -290,6 +290,19 @@ describe('single-key check: a Safe that counts through reviewed modules (R4)', (
     const row = governed(A_TOKEN, A_POOL, { hooks: { value: { address: HOOKS, thresholdAmount: { value: '1' } } } });
     expect(singleKeyOf(withModules([row], [target]), A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified' });
   });
+
+  it.each([
+    ['no pins at all', {}],
+    ['a pin for a different module only', { 1: { [OTHER_SAFE]: pinned([])[1]![MODULE]! } }],
+  ])('gives "not readable (party-unidentified)" when the Safe\'s module has no reviewed pin: %s', (_, reviewedModules: ReviewedModules) => {
+    const results = evaluate([governed(A_TOKEN, A_POOL)], { chains: CHAINS, reviewedModules });
+    expect(singleKeyOf(results, A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified' });
+  });
+
+  it('gives "not readable (party-unidentified)" when the chain\'s registry is not known', () => {
+    const results = evaluate([governed(A_TOKEN, A_POOL)], { reviewedModules: pinned([]) });
+    expect(singleKeyOf(results, A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified' });
+  });
 });
 
 describe('rate-limit check', () => {
