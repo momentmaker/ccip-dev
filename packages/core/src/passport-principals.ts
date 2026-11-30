@@ -252,6 +252,13 @@ export interface ModuleChange {
   readRoot: string;
 }
 
+/** A reviewed module whose storage root did not read, for the job's alert once it fails two days in a row. */
+export interface ModuleUnread {
+  chainId: number;
+  module: string;
+  reason: string;
+}
+
 export interface McmsFacts {
   rootQuorum: number;
   /** Every signer in the configuration, whether or not it counts toward the fewest. */
@@ -290,7 +297,7 @@ export type PartyClassification =
   | { kind: 'squads'; signers: number; multisig: MultisigFacts }
   | { kind: 'absent'; signers: null }
   | { kind: 'no-key'; signers: null }
-  | { kind: 'unidentified'; signers: null; reason: string; moduleChanged?: ModuleChange };
+  | { kind: 'unidentified'; signers: null; reason: string; moduleChanged?: ModuleChange; moduleUnread?: ModuleUnread };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const BURN = '0x000000000000000000000000000000000000dead';
@@ -441,7 +448,10 @@ async function checkModules({ deps, chain, proofChain, pins }: Reading, identity
     if (code.status === 'failed') return unidentified(`a Safe ${release} whose reviewed module ${module} code did not read: ${code.reason}`);
     if (answer(code) !== minimalProxy(pin.mastercopy)) return unidentified(`a Safe ${release} whose reviewed module ${module} has code other than a clone of its reviewed mastercopy ${pin.mastercopy}`);
     const root = await readStorageRoot(deps, proofChain, module);
-    if (root.status !== 'answered') return unidentified(`a Safe ${release} whose reviewed module ${module} storage root did not read${root.status === 'failed' ? `: ${root.reason}` : ''}`);
+    if (root.status !== 'answered') {
+      const reason = root.status === 'failed' ? root.reason : 'reverted';
+      return { ...unidentified(`a Safe ${release} whose reviewed module ${module} storage root did not read: ${reason}`), moduleUnread: { chainId: chain.chainId, module, reason } };
+    }
     const pinnedRoot = pin.storageRoot.toLowerCase();
     if (root.data !== pinnedRoot) {
       return {

@@ -398,6 +398,30 @@ describe('runPassport reviewed Safe modules', () => {
     expect(moduleAlerts(alerts)).toEqual([]);
   });
 
+  const unreadAlerts = (alerts: Harness['alerts']) => alerts.filter((a) => a.signature.startsWith('passport-module-unread'));
+
+  it("alerts on the second day in a row that a reviewed module's storage root does not read, naming the chain and the module", async () => {
+    // #given
+    await seedBurnMint();
+    const first = await moduleDay(D1, 1, PINS, 'malformed');
+    // #when
+    const { alerts } = await moduleDay(D2, 1, PINS, 'malformed');
+    // #then
+    const sent = unreadAlerts(alerts);
+    expect({ first: unreadAlerts(first.alerts).length, alerts: sent.length, named: [ETHEREUM.name, MODULE].every((part) => sent[0]?.text.includes(part)) }).toEqual({ first: 0, alerts: 1, named: true });
+  });
+
+  it('starts the count again after a day whose storage root reads', async () => {
+    // #given
+    await seedBurnMint();
+    await moduleDay(D1, 1, PINS, 'malformed');
+    await moduleDay(D2, 1, PINS, PINNED_ROOT);
+    // #when
+    const { alerts } = await moduleDay(D3, 1, PINS, 'malformed');
+    // #then
+    expect(unreadAlerts(alerts)).toEqual([]);
+  });
+
   it("reads a module's storage root only from Ethereum's proof endpoint", async () => {
     // #given
     await seedBurnMint();

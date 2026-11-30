@@ -2,7 +2,7 @@ import {
   bySelector, ChainReadError, classifyParties, classifySolanaParties, confirmArrivals, createThrottle, dayOf, evaluateChecks, groupName, listLaneOnRamps, METHOD_VERSION, openChain, PARTY_ROLES,
   passportCorrections, passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, readSolanaChain, SOLANA_SELECTOR, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
   type ArrivalItem, type ArrivalReading, type ArrivingRow, type ChainRef, type CheckResult, type CheckValue, type Correction, type DesignReason, type HttpDeps, type LaneOnRamps,
-  type ModuleChange, type PartyClassification, type PassportRow, type ReviewedModules, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type SquadsMatch, type SquadsVaultCache, type StoredReading,
+  type ModuleChange, type ModuleUnread, type PartyClassification, type PassportRow, type ReviewedModules, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type SquadsMatch, type SquadsVaultCache, type StoredReading,
   type WireChange, type WireOutcome, type WireUnitState,
 } from '@ccip-dev/core';
 import { addressKey } from '@ccip-dev/core/addresses';
@@ -358,6 +358,7 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
         `Passport's reviewed Safe module ${change.module} on ${ref.name} (chain ${change.chainId}) has changed since its review: pinned storage root ${change.pinnedRoot}, read ${change.readRoot}`,
       );
     }
+    await alertUnreadModules(c, ref, read.parties, today);
     return 'read';
   } catch (err) {
     const final = pastLimit() || tries >= TRIES_PER_DAY;
@@ -384,6 +385,30 @@ function changedModules(parties: ReadonlyMap<string, PartyClassification>): Modu
     if (party.kind === 'unidentified' && party.moduleChanged !== undefined) changes.set(party.moduleChanged.module, party.moduleChanged);
   }
   return [...changes.values()];
+}
+
+const UNREAD_SINCE = 'passport:module-unread:';
+
+/** A reviewed module whose root fails to read leaves its Safe's rows unread without a word, so a second day in a row alerts. */
+async function alertUnreadModules(c: RunContext, chain: ChainRef, parties: ReadonlyMap<string, PartyClassification>, today: string): Promise<void> {
+  const unread = new Map<string, ModuleUnread>();
+  const read = new Set<string>();
+  for (const party of parties.values()) {
+    if (party.kind === 'unidentified' && party.moduleUnread !== undefined) unread.set(party.moduleUnread.module, party.moduleUnread);
+    if (party.kind === 'safe') for (const module of party.safe.modules ?? []) read.add(module);
+  }
+  for (const [module, miss] of unread) {
+    const key = `${UNREAD_SINCE}${miss.chainId}:${module}`;
+    const since = await store.getMeta(c.env.DB, key);
+    if (since === null) await store.setMeta(c.env.DB, key, today);
+    else if (since < today) {
+      await c.alert(
+        `passport-module-unread:${miss.chainId}:${module}`,
+        `Passport has not read the storage root of reviewed Safe module ${module} on ${chain.name} (chain ${miss.chainId}) since ${since}, so its Safe's rows read not readable: ${miss.reason}`,
+      );
+    }
+  }
+  for (const module of read) await store.setMeta(c.env.DB, `${UNREAD_SINCE}${chain.chainId}:${module}`, null);
 }
 
 function partiesOf(settings: RawSettings, classified: ReadonlyMap<string, PartyClassification>): Record<string, PartyClassification> {
