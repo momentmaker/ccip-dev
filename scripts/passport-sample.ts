@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { chainConfigAddress, programDataAddress, tokenAdminRegistryAddress } from '@ccip-dev/core';
 import { ChainsFileSchema } from '@ccip-dev/core/public';
 import {
   PASSPORT_SHARDS, PassportShardFileSchema, type PassportChainRow, type PassportLane, type PassportToken,
@@ -16,7 +17,7 @@ export interface SampleOptions {
   seed: number;
   /** chains.json, as a local file or an https URL. */
   chains: string;
-  /** A file with an `explorer` map of chain name to Blockscout base URL, as config/endpoints.json. */
+  /** A file with an `explorer` map of chain name to explorer base URL, as config/endpoints.json. */
   endpoints: string;
 }
 
@@ -25,21 +26,24 @@ type Pointer = PassportLane['pointers'][number];
 
 interface Names {
   chain: (selector: string) => string;
+  solana: (selector: string) => boolean;
   link: (selector: string, address: string | null) => string;
 }
 
 /**
  * Reads the dry run's sixteen shards and draws, with the seed, a sample that holds a token for every pool version, party
- * kind, result value per check and reason code present, then lists every pool-pointer pair flagged from one side only.
+ * kind, result value per check and reason code present, and for every Solana pool type and party kind, then lists every
+ * pool-pointer pair flagged from one side only.
  */
 export async function passportSample(options: SampleOptions): Promise<string> {
   const { day, tokens } = await readShards(options.dir);
   const names = await chainNames(options);
-  const sample = drawSample(tokens, options.seed);
+  requirePoolPrograms(tokens, names);
+  const sample = drawSample(tokens, options.seed, names);
   return [
     `# Passport hand check: dry run of ${day}, seed ${options.seed}`,
     '',
-    `${sample.length} of ${tokens.length} tokens, covering every pool version, party kind, result and reason code in the dry run.`,
+    `${sample.length} of ${tokens.length} tokens, covering every pool version, party kind, result and reason code in the dry run, and every Solana pool type and party kind.`,
     'Check each against the chain (docs/runbook.md, "Token Passport", "Hand check") and tick it; write down any wrong reading.',
     '',
     ...oneSidedPairs(tokens, names),
@@ -62,15 +66,23 @@ async function readShards(dir: string): Promise<{ day: string; tokens: PassportT
 
 async function chainNames(options: SampleOptions): Promise<Names> {
   const text = /^https?:\/\//.test(options.chains) ? await (await fetch(options.chains)).text() : await readFile(options.chains, 'utf8');
-  const byselector = new Map(ChainsFileSchema.parse(JSON.parse(text)).chains.map((c) => [c.selector, c.name]));
+  const byselector = new Map(ChainsFileSchema.parse(JSON.parse(text)).chains.map((c) => [c.selector, c]));
   const explorers = (JSON.parse(await readFile(options.endpoints, 'utf8')) as { explorer: Record<string, string> }).explorer;
-  const chain = (selector: string) => byselector.get(selector) ?? selector;
+  const chain = (selector: string) => byselector.get(selector)?.name ?? selector;
+  const solana = (selector: string) => byselector.get(selector)?.family === 'SVM';
   const link = (selector: string, address: string | null) => {
     if (address === null) return 'none';
     const base = explorers[chain(selector)]?.replace(/\/$/, '');
-    return base === undefined ? `\`${address}\`` : `[${address}](${base}/address/${address})`;
+    return base === undefined ? `\`${address}\`` : `[${address}](${base}/${solana(selector) ? 'account' : 'address'}/${address})`;
   };
-  return { chain, link };
+  return { chain, solana, link };
+}
+
+/** A Solana row with a pool needs its pool program to list the accounts to check; without it the hand check would miss them. */
+function requirePoolPrograms(tokens: readonly PassportToken[], names: Names): void {
+  const missing = tokens.flatMap((t) => t.rows).filter((r) => names.solana(r.chain) && r.pool !== null && r.pool_program === undefined);
+  if (missing.length === 0) return;
+  throw new Error(`the Solana rows ${missing.map((r) => r.address).join(', ')} have a pool but no pool_program; the shards must come from a dry run that publishes pool_program`);
 }
 
 /** The pool version's major and minor, as the reader takes it from typeAndVersion(): `1.6.x-dev` is 1.6. */
@@ -88,13 +100,23 @@ const results = (row: PassportChainRow) => [
   ]),
 ];
 
-/** What a token shows, as labels in the order the sample covers them: pool versions, party kinds, results, reason codes. */
-function featuresOf(token: PassportToken): string[] {
+/** The pool type's name without its version: `BurnMint 1.6` is BurnMint. */
+const poolName = (poolType: string) => poolType.split(' ')[0]!;
+
+/**
+ * What a token shows, as labels in the order the sample covers them: pool versions, party kinds, results, reason codes.
+ * Solana rows add their pool type and count their party kinds apart, so a Solana kind is sampled even when an EVM row
+ * already shows it.
+ */
+function featuresOf(token: PassportToken, names: Names): string[] {
   const features = new Set<string>();
   for (const row of token.rows) {
-    const version = poolVersion(row.single_key?.pool_type ?? null);
+    const poolType = row.single_key?.pool_type ?? null;
+    const version = poolVersion(poolType);
+    const family = names.solana(row.chain) ? 'Solana ' : '';
     if (version !== null) features.add(`1 pool version ${version}`);
-    for (const party of row.single_key?.parties ?? []) features.add(`2 party kind ${party.kind}`);
+    if (family !== '' && poolType !== null) features.add(`1 Solana pool type ${poolName(poolType)}`);
+    for (const party of row.single_key?.parties ?? []) features.add(`2 ${family}party kind ${party.kind}`);
     for (const r of results(row)) {
       features.add(`3 ${r.check} ${r.value}`);
       features.add(`4 reason ${r.reason}`);
@@ -115,14 +137,14 @@ function mulberry32(seed: number): () => number {
 }
 
 /** Tokens in seeded order; for each feature no token taken so far shows, the first token in that order that shows it. */
-function drawSample(tokens: readonly PassportToken[], seed: number): { token: PassportToken; covers: string[] }[] {
+function drawSample(tokens: readonly PassportToken[], seed: number, names: Names): { token: PassportToken; covers: string[] }[] {
   const random = mulberry32(seed);
   const order = [...tokens];
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [order[i], order[j]] = [order[j]!, order[i]!];
   }
-  const features = new Map(order.map((t) => [t, featuresOf(t)]));
+  const features = new Map(order.map((t) => [t, featuresOf(t, names)]));
   const taken = new Set<PassportToken>();
   for (const feature of [...new Set([...features.values()].flat())].sort()) {
     if ([...taken].some((t) => features.get(t)!.includes(feature))) continue;
@@ -201,6 +223,20 @@ function laneLines(row: PassportChainRow, lane: PassportLane, token: PassportTok
   return [`- [ ] Lane to ${remote}`, ...rate, ...pointers];
 }
 
+/** The accounts a Solana row's reading came from, to open on the explorer: the reader derives each the same way. */
+function solanaAccountLines(row: PassportChainRow, names: Names): string[] {
+  if (!names.solana(row.chain) || row.pool === null) return [];
+  const program = row.pool_program!;
+  const link = (address: string) => names.link(row.chain, address);
+  return [
+    '- Accounts to check:',
+    `  - Registry entry ${link(tokenAdminRegistryAddress(row.address))}`,
+    `  - State ${link(row.pool)}`,
+    ...row.lanes.flatMap((l) => (l.remote_chain === null ? [] : [`  - Chain config for ${names.chain(l.remote_chain)} ${link(chainConfigAddress(program, row.address, l.remote_chain))}`])),
+    `  - Program ${link(program)}, ProgramData ${link(programDataAddress(program))}`,
+  ];
+}
+
 function rowLines(row: PassportChainRow, token: PassportToken, names: Names): string[] {
   const pool = row.pool === null ? 'none' : names.link(row.chain, row.pool);
   const status = [
@@ -213,6 +249,7 @@ function rowLines(row: PassportChainRow, token: PassportToken, names: Names): st
     '',
     `- [ ] Token ${names.link(row.chain, row.address)}; ${status}`,
     `- Pool ${pool}${row.single_key?.pool_type ? ` (${row.single_key.pool_type})` : ''}`,
+    ...solanaAccountLines(row, names),
     ...singleKeyLines(row, names),
     ...row.lanes.flatMap((l) => laneLines(row, l, token, names)),
     '',
@@ -240,7 +277,12 @@ function parseArgs(argv: readonly string[]): SampleOptions {
   };
   const seed = Number(flag('--seed') ?? '1');
   if (!Number.isInteger(seed)) throw new Error(`--seed must be an integer\n${USAGE}`);
-  return { dir: path.resolve(dir), seed, chains: flag('--chains') ?? CHAINS_URL, endpoints: flag('--endpoints') ?? path.join(ROOT, 'config/endpoints.json') };
+  return {
+    dir: path.resolve(dir),
+    seed,
+    chains: flag('--chains') ?? CHAINS_URL,
+    endpoints: flag('--endpoints') ?? path.join(ROOT, 'config/endpoints.json'),
+  };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

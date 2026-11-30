@@ -1,5 +1,5 @@
 import {
-  addDays, buildTokenGroupIndex, bySelector, CHECK_KINDS, groupName, llamaKey, normalizeAddress, passportNoteKey, rollupChecks, tokenClaims, tokenGroupEntry,
+  addDays, buildTokenGroupIndex, bySelector, CHECK_KINDS, groupName, llamaKey, normalizeAddress, passportNoteKey, rollupChecks, SOLANA_SYSTEM_PROGRAM, tokenClaims, tokenGroupEntry,
   type ArrivalItem, type ChainRef, type CheckKind, type CheckResult, type CheckValue, type DesignReason, type PassportPostRecord, type PassportStatement, type PerHourFigure,
   type PoolPointerResult, type RateLimitResult, type RowRef, type SingleKeyResult, type TokenAmount,
 } from '@ccip-dev/core';
@@ -10,7 +10,7 @@ import { byName } from '@ccip-dev/core/roster';
 import type { RunContext } from './context';
 import type { PassportMode } from './passport-config';
 import * as passportStore from './passport-store';
-import { groupBy, rowKey } from './passport-store';
+import { groupBy, rowKey, SOLANA_DRY_PREFIX } from './passport-store';
 import { fallbackLoader, priceFallback } from './price-fallback';
 import { putJson, TTL, usd } from './publish';
 import { triggerSiteBuild } from './site-build';
@@ -45,7 +45,8 @@ export interface PublishGroup {
 }
 
 export interface Publication {
-  mode: PassportMode;
+  /** `solana-dry` is the write-free evaluation with Solana read, which only the archive sees. */
+  mode: PassportMode | 'solana-dry';
   day: string;
   since: string;
   refs: ReadonlyMap<string, ChainRef>;
@@ -57,7 +58,8 @@ const ZERO_ADDRESS = /^0x0+$/;
 
 /**
  * KTD19: writes passport.json, the sixteen passport/<h>.json shards and passport-events.json once each, then asks for a
- * site build. With PASSPORT dry the same files go to ARCHIVE under DRY_PREFIX and no build is asked for.
+ * site build. With PASSPORT dry the same files go to ARCHIVE under DRY_PREFIX, and Solana's dry evaluation under
+ * SOLANA_DRY_PREFIX; neither asks for a build.
  */
 export async function publishPassport(c: RunContext, p: Publication): Promise<void> {
   const db = c.env.DB;
@@ -72,7 +74,7 @@ export async function publishPassport(c: RunContext, p: Publication): Promise<vo
   const from = addDays(p.day, -EVENTS_DAYS);
   const events = eventsOf(await passportStore.postsSince(db, from), tokens);
 
-  const [bucket, prefix] = p.mode === 'on' ? [c.env.PUBLIC, ''] : [c.env.ARCHIVE, DRY_PREFIX];
+  const [bucket, prefix] = p.mode === 'on' ? [c.env.PUBLIC, ''] : [c.env.ARCHIVE, p.mode === 'solana-dry' ? SOLANA_DRY_PREFIX : DRY_PREFIX];
   const put = (name: string, body: Record<string, unknown>) => putJson(bucket, name, body, TTL.passport, now, prefix);
   const head = { day: p.day, since: p.since };
   const newestDay = events[0]?.day;
@@ -180,7 +182,13 @@ const indexLine = ({ rows, log: _log, ...line }: PassportToken) => ({ ...line, a
 function poolOf(stored: passportStore.StoredRow | undefined): string | null {
   if (!stored?.reading) return null;
   const { pool } = passportStore.readingOf(stored)!.settings;
-  return ZERO_ADDRESS.test(pool) ? null : pool;
+  return ZERO_ADDRESS.test(pool) || pool === SOLANA_SYSTEM_PROGRAM ? null : pool;
+}
+
+/** Solana rows only: an EVM row has no pool program, so its published row carries no such key. */
+function poolProgramOf(stored: passportStore.StoredRow | undefined): { pool_program?: string } {
+  const program = stored?.reading ? passportStore.readingOf(stored)!.settings.poolProgram : undefined;
+  return program === undefined ? {} : { pool_program: program };
 }
 
 type Beside = (result: CheckResult) => PassportStatementView[];
@@ -219,6 +227,7 @@ function chainRow(row: PublishRow, results: readonly CheckResult[], beside: Besi
     chain,
     address,
     pool: poolOf(row.stored),
+    ...poolProgramOf(row.stored),
     read_on: row.stored?.read_day ?? null,
     delisted_on: row.delistedOn,
     unreadable: row.design,

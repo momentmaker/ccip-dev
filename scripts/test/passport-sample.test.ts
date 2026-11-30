@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { chainConfigAddress, programDataAddress, SOLANA_BURN_MINT_POOL, SOLANA_LOCK_RELEASE_POOL, tokenAdminRegistryAddress } from '@ccip-dev/core';
 import { PASSPORT_SHARDS, passportShard, type PassportChainRow, type PassportLane, type PassportToken } from '@ccip-dev/core/public-passport';
 import { describe, expect, it } from 'vitest';
 import { passportSample } from '../passport-sample';
@@ -9,12 +10,14 @@ const DAY = '2026-11-25';
 const ETH = '5009297550715157269';
 const BASE = '15971525489660198786';
 const ARB = '4949039107694359620';
+const SOL = '124615329519749607';
 const CHAINS = [
-  { selector: ETH, name: 'ethereum-mainnet' },
-  { selector: BASE, name: 'ethereum-mainnet-base-1' },
-  { selector: ARB, name: 'ethereum-mainnet-arbitrum-1' },
+  { selector: ETH, name: 'ethereum-mainnet', family: 'EVM' },
+  { selector: BASE, name: 'ethereum-mainnet-base-1', family: 'EVM' },
+  { selector: ARB, name: 'ethereum-mainnet-arbitrum-1', family: 'EVM' },
+  { selector: SOL, name: 'solana-mainnet', family: 'SVM' },
 ];
-const EXPLORERS = { 'ethereum-mainnet': 'https://eth.blockscout.com', 'ethereum-mainnet-base-1': 'https://base.blockscout.com/' };
+const EXPLORERS = { 'ethereum-mainnet': 'https://eth.blockscout.com', 'ethereum-mainnet-base-1': 'https://base.blockscout.com/', 'solana-mainnet': 'https://solscan.io' };
 
 type Kind = NonNullable<PassportChainRow['single_key']>['parties'][number]['kind'];
 type Value = 'flagged' | 'clear' | 'not readable';
@@ -129,6 +132,59 @@ const TOKENS: PassportToken[] = [
 const VERSIONS = new Map(TOKENS.map((t) => [t.id, t.rows.map((r) => /(\d+\.\d+)/.exec(r.single_key!.pool_type!)![1]!)]));
 const KINDS = new Map(TOKENS.map((t) => [t.id, t.rows.flatMap((r) => r.single_key!.parties.map((p) => p.kind))]));
 
+const SOLANA_ROLES = ['poolOwner', 'registryAdministrator', 'rateLimitAdmin', 'proxyAdmin'] as const;
+const SOLANA_WALLET = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
+const OWN_PROGRAM = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4';
+
+interface SolanaSpec {
+  mint: string;
+  program: string;
+  poolType: string;
+  kinds: Kind[];
+  lanes?: PassportLane[];
+}
+
+function solanaRow(spec: SolanaSpec): PassportChainRow {
+  return {
+    chain: SOL,
+    address: spec.mint,
+    pool: spec.mint === SOL_BM.mint ? 'Gu68eAsbBJ3P2AF7UcS7nLJ6EcXzbxNoY2V7q3RKXWG8' : SOLANA_WALLET,
+    pool_program: spec.program,
+    read_on: DAY,
+    delisted_on: null,
+    unreadable: null,
+    single_key: {
+      ...result(`single-key/${SOL}:${spec.mint}`, 'flagged', 'single-key'),
+      pool_type: spec.poolType,
+      parties: spec.kinds.map((kind, i) => ({
+        role: SOLANA_ROLES[i]!,
+        address: kind === 'absent' ? null : SOLANA_WALLET,
+        kind,
+        signers: kind === 'wallet' ? 1 : kind === 'squads' ? 2 : null,
+        keys: kind === 'squads' ? 3 : null,
+      })),
+      decided_by: ['poolOwner'],
+    },
+    lanes: spec.lanes ?? [],
+  } as PassportChainRow;
+}
+
+const SOL_BM: SolanaSpec = { mint: 'LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L', program: SOLANA_BURN_MINT_POOL, poolType: 'BurnMint 1.6', kinds: ['wallet', 'squads', 'absent', 'timelock'] };
+const SOL_LR: SolanaSpec = { mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', program: SOLANA_LOCK_RELEASE_POOL, poolType: 'LockRelease 1.6', kinds: ['wallet', 'absent'] };
+const SOL_OWN: SolanaSpec = { mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', program: OWN_PROGRAM, poolType: 'OwnProgram 1.6', kinds: ['unidentified', 'wallet', 'absent'] };
+const solEth = { chain: ETH, address: addr(201) };
+const solSide = { chain: SOL, address: SOL_BM.mint };
+
+const SOLANA_TOKENS: PassportToken[] = [
+  ...TOKENS,
+  token(201, [
+    solanaRow({ ...SOL_BM, lanes: [pointerLane(solSide, solEth, 'pools-point-at-each-other', ['points', 'points'])] }),
+    row({ ...solEth, lanes: [pointerLane(solEth, solSide, 'pools-point-at-each-other', ['points', 'points'])] }),
+  ]),
+  token(202, [solanaRow({ ...SOL_LR, lanes: [rateLane({ chain: SOL, address: SOL_LR.mint }, ETH, 'flagged', 'limit-off')] })]),
+  token(203, [solanaRow({ ...SOL_OWN, lanes: [rateLane({ chain: SOL, address: SOL_OWN.mint }, BASE, 'flagged', 'limit-off')] })]),
+];
+
 async function dryRun(tokens: readonly PassportToken[]): Promise<{ dir: string; chains: string; endpoints: string }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'passport-sample-'));
   await mkdir(path.join(dir, 'passport'));
@@ -138,12 +194,14 @@ async function dryRun(tokens: readonly PassportToken[]): Promise<{ dir: string; 
     await writeFile(path.join(dir, `passport/${h}.json`), JSON.stringify({ ...envelope, tokens: shard }));
   }
   const chains = path.join(dir, 'chains.json');
-  const chainRows = CHAINS.map((c) => ({ ...c, display_name: null, family: 'EVM', chain_id: null, first_seen: null }));
+  const chainRows = CHAINS.map((c) => ({ ...c, display_name: null, chain_id: null, first_seen: null }));
   await writeFile(chains, JSON.stringify({ schema_version: 1, updated_at: `${DAY}T00:00:00.000Z`, attribution: 'x', chains: chainRows }));
   const endpoints = path.join(dir, 'endpoints.json');
   await writeFile(endpoints, JSON.stringify({ rpc: {}, explorer: EXPLORERS }));
   return { dir, chains, endpoints };
 }
+
+const solanaDryRun = () => dryRun(SOLANA_TOKENS);
 
 const sampledIds = (text: string) => [...text.matchAll(/^## \d+\. .*`([^`]+)`$/gm)].map((m) => m[1]!);
 
@@ -185,5 +243,54 @@ describe('passport sample', () => {
     const pairs = firstSample < 0 ? section : section.slice(0, firstSample);
     expect(pairs).toContain(oneB.address);
     expect(pairs).not.toContain(bothB.address);
+  });
+
+  describe('on a Solana dry run', () => {
+    const solanaOf = (id: string) => SOLANA_TOKENS.find((t) => t.id === id)!.rows.filter((r) => r.chain === SOL);
+
+    it('includes a token for every Solana pool type and party kind present', async () => {
+      const ids = sampledIds(await passportSample({ ...(await solanaDryRun()), seed: 1 }));
+      const rows = ids.flatMap(solanaOf);
+      expect(new Set(rows.map((r) => r.single_key!.pool_type))).toEqual(new Set(['BurnMint 1.6', 'LockRelease 1.6', 'OwnProgram 1.6']));
+      expect(new Set(rows.flatMap((r) => r.single_key!.parties.map((p) => p.kind)))).toEqual(new Set(['wallet', 'squads', 'absent', 'timelock', 'unidentified']));
+    });
+
+    it('links Solana addresses to Solscan accounts', async () => {
+      const text = await passportSample({ ...(await solanaDryRun()), seed: 1 });
+      expect(text).toContain(`[${SOL_BM.mint}](https://solscan.io/account/${SOL_BM.mint})`);
+      expect(text).not.toContain('https://solscan.io/address/');
+    });
+
+    it('lists the registry entry, State, each lane\'s chain config, Program and ProgramData of a Solana row', async () => {
+      const lines = (await passportSample({ ...(await solanaDryRun()), seed: 1 })).split('\n');
+      const at = lines.findIndex((l) => l.includes(`Token [${SOL_BM.mint}]`));
+      const section = lines.slice(at, lines.indexOf('', at)).join('\n');
+      for (const account of [
+        tokenAdminRegistryAddress(SOL_BM.mint),
+        'Gu68eAsbBJ3P2AF7UcS7nLJ6EcXzbxNoY2V7q3RKXWG8',
+        chainConfigAddress(SOL_BM.program, SOL_BM.mint, ETH),
+        SOL_BM.program,
+        programDataAddress(SOL_BM.program),
+      ]) expect(section).toContain(`(https://solscan.io/account/${account})`);
+    });
+
+    it('gives the same sample for the same files and seed', async () => {
+      const files = await solanaDryRun();
+      const first = await passportSample({ ...files, seed: 7 });
+      expect(await passportSample({ ...files, seed: 7 })).toBe(first);
+    });
+
+    it('takes an own-program Solana row\'s pool program from its published row', async () => {
+      const sample = await passportSample({ ...(await solanaDryRun()), seed: 1 });
+      expect(sample).toContain(programDataAddress(SOL_OWN.program));
+    });
+
+    it('stops, naming the row, when a read Solana row with a pool has no pool_program', async () => {
+      // #given shards where the own-program row was published without its pool program
+      const tokens = SOLANA_TOKENS.map((t) => ({ ...t, rows: t.rows.map((r) => (r.address === SOL_OWN.mint ? { ...r, pool_program: undefined } : r)) }));
+      // #when the sample is drawn
+      // #then it stops and names that row's mint
+      await expect(passportSample({ ...(await dryRun(tokens)), seed: 1 })).rejects.toThrow(SOL_OWN.mint);
+    });
   });
 });

@@ -31,7 +31,7 @@ const FOLD_LANES_OVER = 6;
 
 /** R13: one line per reason, for a reader who has never read a pool contract. */
 const NOTES: Record<ReasonCode, string> = {
-  'non-evm-chain': 'ccip.dev reads EVM chains only so far, so this chain\'s settings are not read.',
+  'non-evm-chain': 'ccip.dev does not read this chain yet, so its settings are not read.',
   'no-endpoint': 'ccip.dev has no free endpoint for this chain, so its settings are not read.',
   'no-registry': 'ccip.dev does not know this chain\'s token registry, so its settings are not read.',
   'never-read': 'There has been no successful reading of this yet.',
@@ -61,6 +61,22 @@ const ROLE_LABEL: Record<Party['role'], string> = {
   hooksOwner: 'Hooks owner',
   proxyAdmin: 'Proxy admin',
 };
+
+/** KTD2: on Solana the proxy admin slot holds the pool program's upgrade authority. */
+const roleLabel = (role: Party['role'], svm: boolean): string => (svm && role === 'proxyAdmin' ? 'Upgrade authority' : ROLE_LABEL[role]);
+
+/** The SVM chains by selector, each with its explorer's base URL from config/endpoints.json, or null without one. */
+export type SvmChains = ReadonlyMap<string, string | null>;
+
+export function svmChains(chains: readonly { selector: string; name: string; family: string | null }[], explorer: Readonly<Record<string, string>>): SvmChains {
+  return new Map(chains.filter((c) => c.family === 'SVM').map((c) => [c.selector, explorer[c.name]?.replace(/\/$/, '') ?? null]));
+}
+
+/** An SVM address opens its account page on the chain's explorer (Solscan for Solana); every other address its CCIP Explorer page. */
+function addressHref(svm: SvmChains, chain: string, address: string): string {
+  const base = svm.get(chain);
+  return base ? `${base}/account/${address}` : addressExplorerUrl(address);
+}
 
 export const LOG_LABEL: Record<PassportLogEntry['kind'], string> = {
   'first-reading': 'First reading',
@@ -276,6 +292,8 @@ function partyKind(p: Party): string {
       return p.keys === null ? `Safe, needs ${passportPlural(p.signers ?? 0, 'key')}` : `Safe, ${p.signers} of ${p.keys} keys`;
     case 'mcms':
       return p.keys === null ? `MCMS, needs ${passportPlural(p.signers ?? 0, 'signer')}` : `MCMS, ${p.signers} of ${p.keys} signers`;
+    case 'squads':
+      return `Squads, ${p.signers} of ${p.keys} members`;
     case 'timelock':
       return `timelock, weakest member needs ${passportPlural(p.signers ?? 0, 'signer')}`;
     case 'absent':
@@ -294,11 +312,14 @@ export interface SingleKeyView extends ResultView {
   parties: PartyView[];
 }
 
-function singleKeyView(r: SingleKey, day: string): SingleKeyView {
+function singleKeyView(r: SingleKey, chain: string, ctx: PageContext): SingleKeyView {
+  const svm = ctx.svm.has(chain);
   return {
-    ...resultView('single-key', r, day),
+    ...resultView('single-key', r, ctx.day),
     poolType: r.pool_type,
-    parties: r.parties.map((p) => ({ role: ROLE_LABEL[p.role], kind: partyKind(p), address: p.address, href: p.address === null ? null : addressExplorerUrl(p.address), decides: r.decided_by.includes(p.role) })),
+    parties: r.parties.map((p) => ({
+      role: roleLabel(p.role, svm), kind: partyKind(p), address: p.address, href: p.address === null ? null : addressHref(ctx.svm, chain, p.address), decides: r.decided_by.includes(p.role),
+    })),
   };
 }
 
@@ -378,6 +399,8 @@ export interface ChainSectionView {
   addressHref: string;
   pool: string | null;
   poolHref: string | null;
+  poolProgram: string | null;
+  poolProgramHref: string | null;
   delisted: { label: string; since: string; lastRead: string } | null;
   unreadableNote: string | null;
   singleKey: SingleKeyView | null;
@@ -395,12 +418,14 @@ function chainSection(row: PassportChainRow, ctx: PageContext, symbol: string): 
     chain: row.chain,
     chainName: chainName(ctx.names, row.chain),
     address: row.address,
-    addressHref: addressExplorerUrl(row.address),
+    addressHref: addressHref(ctx.svm, row.chain, row.address),
     pool: row.pool,
-    poolHref: row.pool === null ? null : addressExplorerUrl(row.pool),
+    poolHref: row.pool === null ? null : addressHref(ctx.svm, row.chain, row.pool),
+    poolProgram: row.pool_program ?? null,
+    poolProgramHref: row.pool_program === undefined ? null : addressHref(ctx.svm, row.chain, row.pool_program),
     delisted: row.delisted_on === null ? null : { label: 'No longer listed', since: formatUtcDay(row.delisted_on), lastRead: row.read_on === null ? 'Never read' : `Last read ${formatUtcDay(row.read_on)}` },
     unreadableNote: row.unreadable === null ? null : reasonNote(row.unreadable),
-    singleKey: row.single_key === null ? null : singleKeyView(row.single_key, ctx.day),
+    singleKey: row.single_key === null ? null : singleKeyView(row.single_key, row.chain, ctx),
     lanes,
     folded,
     foldedLabel: folded.length === 0 ? null : lanes.length === 0 ? `${passportPlural(folded.length, 'lane')}, none flagged` : `${passportPlural(folded.length, 'more lane')}`,
@@ -425,11 +450,12 @@ function unitText(unit: string, names: ChainNames): string {
   return `${label}, ${chainOf(refs[0])} ${check === 'rate-limit' ? 'to' : 'and'} ${chainOf(refs[1])}`;
 }
 
-function settingSubject(setting: string, chain: string, names: ChainNames): string {
+function settingSubject(setting: string, chain: string, names: ChainNames, svm: SvmChains): string {
   const [head, key, field] = setting.split('.');
   const on = chainName(names, chain);
-  if (head === 'parties' && key !== undefined) return `${ROLE_LABEL[key as Party['role']] ?? key} on ${on}`;
-  if (head === 'signers' && key !== undefined) return `Signers behind the ${(ROLE_LABEL[key as Party['role']] ?? key).toLowerCase()} on ${on}`;
+  const role = (k: string) => (Object.hasOwn(ROLE_LABEL, k) ? roleLabel(k as Party['role'], svm.has(chain)) : k);
+  if (head === 'parties' && key !== undefined) return `${role(key)} on ${on}`;
+  if (head === 'signers' && key !== undefined) return `Signers behind the ${role(key).toLowerCase()} on ${on}`;
   if (head === 'lanes' && key !== undefined) return `${field === undefined ? 'Lane' : (LANE_SETTING_LABEL[field] ?? field)}, ${on} to ${chainName(names, key)}`;
   return `${SETTING_LABEL[setting] ?? setting} on ${on}`;
 }
@@ -458,14 +484,14 @@ function describeValue(value: unknown): string | null {
   return null;
 }
 
-function logText(e: PassportLogEntry, names: ChainNames): string {
+function logText(e: PassportLogEntry, names: ChainNames, svm: SvmChains): string {
   const label = (v: CheckValue | null) => (v === null ? NO_RESULT : RESULT_LABEL[v]);
   switch (e.kind) {
     case 'first-reading':
       return `First reading on ${chainName(names, e.chain)}`;
     case 'setting':
     case 'pool-replaced': {
-      const subject = settingSubject(e.setting, e.chain, names);
+      const subject = settingSubject(e.setting, e.chain, names, svm);
       const [from, to] = [describeValue(e.from), describeValue(e.to)];
       return from === null || to === null ? `${subject} changed` : `${subject}: ${from} to ${to}`;
     }
@@ -479,10 +505,10 @@ function logText(e: PassportLogEntry, names: ChainNames): string {
 }
 
 /** R16, R17, R32: the dated log in date order, each kind under its own label. */
-export function passportLog(token: PassportToken, names: ChainNames): LogEntryView[] {
+export function passportLog(token: PassportToken, names: ChainNames, svm: SvmChains): LogEntryView[] {
   return [...token.log]
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
-    .map((e) => ({ day: e.day, date: formatUtcDay(e.day), kind: e.kind, label: LOG_LABEL[e.kind], text: logText(e, names), statement: e.kind === 'statement' ? statementView(e.statement) : null }));
+    .map((e) => ({ day: e.day, date: formatUtcDay(e.day), kind: e.kind, label: LOG_LABEL[e.kind], text: logText(e, names, svm), statement: e.kind === 'statement' ? statementView(e.statement) : null }));
 }
 
 export interface PassportContact {
@@ -499,6 +525,7 @@ export function passportContact(pageUrl: string): PassportContact {
 
 interface PageContext {
   names: ChainNames;
+  svm: SvmChains;
   /** The evaluated day of the published files. */
   day: string;
   pageUrl: string;
@@ -524,7 +551,7 @@ export function passportPage(token: PassportToken, ctx: PageContext): PassportPa
     chains: token.chains.map((selector) => ({ selector, name: chainName(ctx.names, selector) })),
     rollup: rollup(token.results),
     sections: token.rows.map((r) => chainSection(r, ctx, symbol)),
-    log: passportLog(token, ctx.names),
+    log: passportLog(token, ctx.names, ctx.svm),
     contact: passportContact(ctx.pageUrl),
   };
 }

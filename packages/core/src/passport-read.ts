@@ -1,6 +1,6 @@
 import { ABI_CAPS, addressWord, boolWord, decodeArray, decodeBytes, decodeBytesArray, decodeString, decodeTuple, decodeValue, encodeCall, uintWord, type EvmCall } from './evm-abi';
 import { readCalls, readStorage, type CallResult, type PinnedChain } from './evm-read';
-import { bySelector } from './passport-checks';
+import { bySelector } from './addresses';
 import type { HttpDeps } from './http';
 import { sanitize } from './normalize';
 
@@ -28,7 +28,13 @@ const SELECTOR = {
 /** EIP-1967's admin slot: bytes32(uint256(keccak256('eip1967.proxy.admin')) - 1). */
 export const EIP1967_ADMIN_SLOT = '0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103';
 
-/** Pool type names from section 4.3 of the pool research; any other name is a custom pool. */
+/**
+ * Solana pool types (KTD7), as the Solana reader names them: the shared programs' burn-mint and lock-release pools, the
+ * CCTP and Lombard programs, and an issuer's own program whose accounts decode with the shared layout.
+ */
+export const SOLANA_POOL_TYPES = ['BurnMint', 'LockRelease', 'CCTP', 'Lombard', 'OwnProgram'] as const;
+
+/** Pool type names from section 4.3 of the pool research, then the Solana types; any other name is a custom pool. */
 export const STANDARD_POOL_TYPES: ReadonlySet<string> = new Set([
   'BurnMintTokenPool',
   'LockReleaseTokenPool',
@@ -42,6 +48,7 @@ export const STANDARD_POOL_TYPES: ReadonlySet<string> = new Set([
   'BurnMintTokenPoolAndProxy',
   'LockReleaseTokenPoolAndProxy',
   'BurnWithFromMintTokenPoolAndProxy',
+  ...SOLANA_POOL_TYPES,
 ]);
 
 /** Pools that route to underlying pools and keep no lanes of their own (KTD8). */
@@ -104,7 +111,7 @@ export type LaneVerifiers = { onRamp: '1.x' } | { onRamp: '2.x'; mandated: strin
 
 export interface RawLane {
   remoteChainSelector: string;
-  /** Lowercase hex bytes; a 32-byte left-padded EVM address is cut to its 20 bytes. */
+  /** In the remote chain's form: lowercase hex bytes from an EVM pool, a 32-byte left-padded EVM address cut to its 20 bytes. */
   remoteToken: Readable<string>;
   /** Same encoding as remoteToken, sorted. */
   remotePools: Readable<string[]>;
@@ -122,13 +129,15 @@ export interface Hooks {
   thresholdAmount: Readable<string>;
 }
 
-/** One registry row's configuration, JSON-serialisable with a fixed key order: lowercase addresses, sorted lists. */
+/** One registry row's configuration, JSON-serialisable with a fixed key order: addresses in their family's form (lowercase hex, exact base58), sorted lists. */
 export interface RawSettings {
   token: string;
   administrator: string;
   pendingAdministrator: string;
-  /** The registry's pool for the token; the zero address when none is set. */
+  /** The registry's pool for the token; the zero address when none is set (on Solana, the all-zero key `11111111111111111111111111111111`). */
   pool: string;
+  /** Solana only: the program that owns `pool`, the pool's State account (KTD4); its upgrade authority is `parties.proxyAdmin`. */
+  poolProgram?: string;
   poolType: Readable<PoolType>;
   parties: Parties;
   /** null when the pool's getter answers that it has no hooks contract. */

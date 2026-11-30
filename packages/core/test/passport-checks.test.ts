@@ -15,8 +15,9 @@ import {
   type SingleKeyResult,
 } from '../src/passport-checks';
 import { METHOD_VERSION, type PartyClassification } from '../src/passport-principals';
-import { readPassportChain, type RateLimit, type RawLane, type RawSettings, type Readable } from '../src/passport-read';
+import { SOLANA_POOL_TYPES, STANDARD_POOL_TYPES, readPassportChain, type RateLimit, type RawLane, type RawSettings, type Readable } from '../src/passport-read';
 import { evmCallKey, fakeEvmChain, fakeFetch, type RecordedCall } from '../src/testing';
+import { addressKey, sameAddress } from '../src/addresses';
 import hooks200 from './fixtures/passport/pools/base-burn-mint-2.0.0-hooks.json';
 import burnMint151 from './fixtures/passport/pools/ethereum-burn-mint-1.5.1.json';
 import andProxy150 from './fixtures/passport/pools/ethereum-burn-mint-and-proxy-1.5.0.json';
@@ -147,6 +148,28 @@ function settings(token: string, pool: string, lanes: RawLane[], over: Partial<R
 }
 
 const MULTISIG_PARTIES = { [MULTISIG]: SAFE_2_OF_3 };
+
+const SOL_MINT = '9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK';
+const SOL_MINT_WORD = '0x8439501e44f44f9639630bc4335b76a3bfec7f2f46181ca18c08b4073f38cea0';
+/** The State account of Ethereum LINK's Solana pool, which that pool lists as its remote pool. */
+const SOL_STATE = 'Gu68eAsbqHG8Jx6yLPWu3JDZEdCUzTFnrTCeRQKEy1br';
+const SOL_STATE_WORD = '0xec374ef61f9f90858c199ff8f24c61c319a08d47634a58b802196b473df91e75';
+const SOL_OWNER = '6QXY9cM9sX3LioL5m38AvdHbEFFiQiZNhKJjgnWPX3An';
+const SOL_CCTP_VERIFIER = 'CCiTPESGEevd7TBU8EGBKrcxuRq7jx3YtW6tPidnscaZ';
+const SOL_POOL_TYPE = { value: { typeAndVersion: 'BurnMint', name: 'BurnMint', version: '', line: null, standard: true } };
+
+function solanaRow(lanes: RawLane[], parties: Record<string, PartyClassification> = { [SOL_OWNER]: SAFE_2_OF_3 }): PassportRow {
+  const owner = { state: 'address', address: SOL_OWNER } as const;
+  const s = settings(SOL_MINT, SOL_STATE, lanes, {
+    administrator: SOL_OWNER,
+    pendingAdministrator: '11111111111111111111111111111111',
+    poolType: SOL_POOL_TYPE,
+    parties: { poolOwner: owner, registryAdministrator: owner, rateLimitAdmin: { state: 'absent' }, hooksOwner: { state: 'absent' }, proxyAdmin: { state: 'absent' } },
+  });
+  return readRow(SOLANA, s, parties);
+}
+
+const ethereumToSolana = (pools = [SOL_STATE_WORD], token = SOL_MINT_WORD) => readRow(ETHEREUM, settings(A_TOKEN, A_POOL, [lane(SOLANA, token, pools)]), MULTISIG_PARTIES);
 
 function pair(aLanes: RawLane[], bLanes: RawLane[], days: { a?: string; b?: string } = {}): PassportRow[] {
   return [
@@ -416,6 +439,70 @@ describe('pool-pointer check', () => {
   });
 });
 
+describe('cross-family addresses (R3, KTD3)', () => {
+  /** In chain-selector order, so the Solana side comes first. */
+  const sides = (rows: PassportRow[]) => pairsOf(evaluate(rows))[0]!.facts.sides.map((side) => side.state);
+  const oneByteOff = (address: string) => `${address.slice(0, -2)}${address.endsWith('ff') ? '00' : 'ff'}`;
+
+  it('gives "points" both ways when the EVM pool\'s word is the Solana State account and the Solana pool lists the EVM pool\'s 20 bytes', () => {
+    const rows = [ethereumToSolana(), solanaRow([lane(ETHEREUM, A_TOKEN, [A_POOL])])];
+    expect(sides(rows)).toEqual(['points', 'points']);
+    expect(pairsOf(evaluate(rows)).map((r) => [r.value, r.reason])).toEqual([['clear', 'pools-point-at-each-other']]);
+  });
+
+  it('reads a Solana pool\'s left-padded 32-byte EVM pool as the 20-byte address', () => {
+    const padded = `0x${'00'.repeat(12)}${A_POOL.slice(2)}`;
+    expect(sides([ethereumToSolana(), solanaRow([lane(ETHEREUM, `0x${'00'.repeat(12)}${A_TOKEN.slice(2)}`, [padded])])])).toEqual(['points', 'points']);
+  });
+
+  it('gives "pool-not-listed" on both sides when each listed pool is one byte off', () => {
+    const rows = [ethereumToSolana([oneByteOff(SOL_STATE_WORD)]), solanaRow([lane(ETHEREUM, A_TOKEN, [oneByteOff(A_POOL)])])];
+    expect(sides(rows)).toEqual(['pool-not-listed', 'pool-not-listed']);
+  });
+
+  it('gives "wrong-token" when the EVM pool\'s remote token word is another Solana mint', () => {
+    expect(sides([ethereumToSolana([SOL_STATE_WORD], oneByteOff(SOL_MINT_WORD)), solanaRow([lane(ETHEREUM, A_TOKEN, [A_POOL])])])).toEqual(['points', 'wrong-token']);
+  });
+
+  it('treats two Solana addresses that differ only in letter case as different', () => {
+    const swapped = SOL_OWNER.replace('X', 'x');
+    expect(sameAddress(SOL_OWNER, swapped)).toBe(false);
+    expect(sameAddress(SOL_OWNER, SOL_OWNER)).toBe(true);
+    expect(addressKey(SOL_OWNER)).toBe(SOL_OWNER);
+  });
+
+  it('compares EVM addresses without regard to case and keys them lowercase', () => {
+    expect(sameAddress(A_POOL.toUpperCase().replace('0X', '0x'), A_POOL)).toBe(true);
+    expect(addressKey('0xAbCd')).toBe('0xabcd');
+  });
+
+  it('never matches an EVM address with a Solana address, nor text that is neither', () => {
+    expect(sameAddress(A_POOL, SOL_STATE)).toBe(false);
+    expect(sameAddress(SOL_STATE_WORD, 'not-an-address')).toBe(false);
+  });
+
+  it('names the Solana CCTP verifier from the directory\'s base58 key', () => {
+    const lanes = [lane(ETHEREUM, A_TOKEN, [A_POOL], { laneVerifiers: { value: { onRamp: '2.x', mandated: [], defaults: [SOL_CCTP_VERIFIER] } } })];
+    const results = evaluate([solanaRow(lanes)], { verifierNames: { ...NAMES, [SOLANA]: { [SOL_CCTP_VERIFIER]: 'CCTP Verifier' } } });
+    expect(laneOf(results, SOL_MINT, ETHEREUM)!.facts.verifiers).toEqual([
+      { direction: 'outbound', state: 'listed', verifiers: [{ address: SOL_CCTP_VERIFIER, name: 'CCTP Verifier' }], threshold: null },
+    ]);
+  });
+
+  it('evaluates single key for a Solana row whose party address is mixed-case base58, keeping its case', () => {
+    const result = singleKeyOf(evaluate([solanaRow([], { [SOL_OWNER]: WALLET })]), SOL_MINT)!;
+    expect(result).toMatchObject({ value: 'flagged', reason: 'single-key', facts: { decidedBy: ['poolOwner', 'registryAdministrator'] } });
+    expect(result.facts.parties.filter((p) => p.address !== null).map((p) => [p.role, p.address])).toEqual([
+      ['poolOwner', SOL_OWNER],
+      ['registryAdministrator', SOL_OWNER],
+    ]);
+  });
+
+  it('counts a Solana pool type from the recognised set as standard', () => {
+    expect([...SOLANA_POOL_TYPES].every((type) => STANDARD_POOL_TYPES.has(type))).toBe(true);
+  });
+});
+
 describe('readings that age', () => {
   it('keeps the results and date of a reading three days old', async () => {
     const results = evaluate([await fixtureRow(burnMint151, { readOn: '2026-11-20' })]);
@@ -504,6 +591,7 @@ describe('golden results', () => {
       const readOn = new Date(fixture.timestamp * 1000).toISOString().slice(0, 10);
       results[name] = evaluate([await fixtureRow(fixture, { readOn, decimals: null })]);
     }
+    results.crossFamilyEthereumSolana = evaluate([ethereumToSolana(), solanaRow([lane(ETHEREUM, A_TOKEN, [A_POOL])])]);
     const golden = `${JSON.stringify({ methodVersion: METHOD_VERSION, results }, null, 2)}\n`;
     await expect(golden).toMatchFileSnapshot('./fixtures/passport/checks/golden.json');
   });

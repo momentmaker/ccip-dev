@@ -10,6 +10,7 @@ import type { SenderChain, SenderRow } from './senders';
 import type { DailyBreakdown, DailyTotals, PriceInfo } from './types';
 import type { RosterFile } from './roster';
 import { PEG_POOL } from './peg';
+import { SOLANA_MAINNET_GENESIS } from './passport-read-solana';
 import { decodePegReading, pegLiveBody } from './peg-live';
 import { MULTICALL3 } from './evm-abi';
 
@@ -554,3 +555,77 @@ export const PEG_HISTORY_FIXTURE: PegHistoryFile = {
     last_end: '2026-09-26T16:00:00.000Z',
   },
 };
+
+/** An account as recorded in a Solana fixture: its address, owning program and base64 data. */
+export interface RecordedSolanaAccount {
+  address: string;
+  owner: string;
+  data: string;
+}
+
+/** A fixture scripts/passport-record.ts writes for one Solana mint: one slot's registry entry, pool accounts and lanes. */
+export interface SolanaPoolFixture {
+  mint: string;
+  slot: number;
+  poolProgram: string;
+  registry: RecordedSolanaAccount | null;
+  lookupTable: RecordedSolanaAccount | null;
+  state: RecordedSolanaAccount | null;
+  program: RecordedSolanaAccount | null;
+  programData: RecordedSolanaAccount | null;
+  lanes: Record<string, { chainConfig: RecordedSolanaAccount | null; chainConfigV2: RecordedSolanaAccount | null; override: RecordedSolanaAccount | null }>;
+}
+
+/** A fixture's accounts by address, ready for fakeSolanaNode. */
+export function solanaFixtureAccounts(fixture: SolanaPoolFixture): Record<string, RecordedSolanaAccount> {
+  const lanes = Object.values(fixture.lanes).flatMap((l) => [l.chainConfig, l.chainConfigV2, l.override]);
+  const accounts = [fixture.registry, fixture.lookupTable, fixture.state, fixture.program, fixture.programData, ...lanes];
+  return Object.fromEntries(accounts.filter((a): a is RecordedSolanaAccount => a !== null).map((a) => [a.address, a]));
+}
+
+export interface FakeSolanaNodeOptions {
+  /** Mainnet's when left out. */
+  genesisHash?: string;
+  /** The slot each getMultipleAccounts answers from, by the call's index (0 for the first); or one slot for all. */
+  slot: number | ((call: number) => number);
+  /** Unix seconds, answered by getBlockTime for every slot. */
+  blockTime: number;
+  /** Accounts by address; any other address holds no account. */
+  accounts: Readonly<Record<string, RecordedSolanaAccount>>;
+}
+
+export type FakeSolanaNode = FakeRoute & { requests: { method: string; params: unknown[] }[] };
+
+/** One Solana JSON-RPC endpoint holding a fixed set of accounts, honouring getMultipleAccounts' dataSlice. */
+export function fakeSolanaNode(opts: FakeSolanaNodeOptions): FakeSolanaNode {
+  const requests: { method: string; params: unknown[] }[] = [];
+  let accountCalls = 0;
+  const route: FakeRoute = (_url, init) => {
+    if (init?.body === undefined) return undefined;
+    const body = JSON.parse(String(init.body)) as { id: number; method: string; params: unknown[] };
+    requests.push({ method: body.method, params: body.params });
+    const result = (value: unknown) => jsonResponse({ jsonrpc: '2.0', id: body.id, result: value });
+    switch (body.method) {
+      case 'getGenesisHash':
+        return result(opts.genesisHash ?? SOLANA_MAINNET_GENESIS);
+      case 'getBlockTime':
+        return result(opts.blockTime);
+      case 'getMultipleAccounts': {
+        const [keys, config] = body.params as [string[], { dataSlice?: { offset: number; length: number } }];
+        const slot = typeof opts.slot === 'number' ? opts.slot : opts.slot(accountCalls);
+        accountCalls++;
+        const value = keys.map((key) => {
+          const account = opts.accounts[key];
+          if (account === undefined) return null;
+          const bytes = atob(account.data);
+          const slice = config.dataSlice === undefined ? bytes : bytes.slice(config.dataSlice.offset, config.dataSlice.offset + config.dataSlice.length);
+          return { owner: account.owner, lamports: 1, executable: false, rentEpoch: 0, space: bytes.length, data: [btoa(slice), 'base64'] };
+        });
+        return result({ context: { apiVersion: '4.4.2', slot }, value });
+      }
+      default:
+        return jsonResponse({ jsonrpc: '2.0', id: body.id, error: { code: -32601, message: `Method not found: ${body.method}` } });
+    }
+  };
+  return Object.assign(route, { requests });
+}

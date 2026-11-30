@@ -22,4 +22,5 @@ export interface Env {
   PEG_PUBLIC?: string;
   PASSPORT?: string;
   PASSPORT_PUBLIC?: string;
+  PASSPORT_SOLANA?: string;
 }

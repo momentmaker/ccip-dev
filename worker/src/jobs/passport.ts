@@ -1,14 +1,16 @@
 import {
-  bySelector, ChainReadError, classifyParties, confirmArrivals, createThrottle, dayOf, evaluateChecks, groupName, listLaneOnRamps, METHOD_VERSION, openChain, PARTY_ROLES, passportCorrections,
-  passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
+  bySelector, ChainReadError, classifyParties, classifySolanaParties, confirmArrivals, createThrottle, dayOf, evaluateChecks, groupName, listLaneOnRamps, METHOD_VERSION, openChain, PARTY_ROLES,
+  passportCorrections, passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, readSolanaChain, SOLANA_SELECTOR, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
   type ArrivalItem, type ArrivalReading, type ArrivingRow, type ChainRef, type CheckResult, type CheckValue, type Correction, type DesignReason, type HttpDeps, type LaneOnRamps,
-  type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type StoredReading,
+  type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type SquadsMatch, type SquadsVaultCache, type StoredReading,
   type WireChange, type WireOutcome, type WireUnitState,
 } from '@ccip-dev/core';
+import { addressKey } from '@ccip-dev/core/addresses';
 import directory from '../../../config/ccip-directory.json';
+import endpoints from '../../../config/endpoints.json';
 import { broadcastSafely } from '../broadcasts/run';
 import type { RunContext } from '../context';
-import { passportConfig, postState, type PassportConfig } from '../passport-config';
+import { passportConfig, postState, type PassportConfig, type SolanaMode } from '../passport-config';
 import { publishPassport, type Publication, type PublishGroup, type PublishRow } from '../passport-publish';
 import * as passportStore from '../passport-store';
 import { groupBy, rowKey } from '../passport-store';
@@ -46,6 +48,7 @@ const META = { mode: 'passport:mode', since: 'passport:since', evaluated: 'passp
 const VERIFIER_NAMES: Readonly<Record<string, Readonly<Record<string, string>>>> = directory.verifiers;
 const TOP_SETTINGS = ['administrator', 'pendingAdministrator', 'pool', 'poolType', 'hooks', 'allowedFinality'] as const satisfies readonly (keyof RawSettings)[];
 const LANE_SETTINGS = ['remoteToken', 'remotePools', 'outbound', 'inbound', 'fastOutbound', 'fastInbound', 'poolVerifiers', 'laneVerifiers'] as const satisfies readonly (keyof RawLane)[];
+const RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.rpc;
 
 /**
  * KTD17: one reading per chain per day inside the hourly cron. From 01:00 UTC each run reads chains within its budget;
@@ -69,23 +72,61 @@ async function recordDay(c: RunContext, config: PassportConfig): Promise<void> {
   const today = dayOf(now);
   const since = await startRecord(db, config, today);
   const notes = passportNotesHash(c.passportNotes);
+  const day: DayInput = { today, since, config };
   if ((await store.getMeta(db, META.evaluated)) === today) {
     if ((await store.getMeta(db, META.notes)) !== notes) {
-      await publishPassport(c, await evaluateDay(c, { today, since, config }));
+      await publishPassport(c, await evaluateDay(c, day));
       await store.setMeta(db, META.notes, notes);
+      await publishSolanaDry(c, day, null);
     }
     return;
   }
   if (now.getUTCHours() < START_HOUR_UTC) return;
 
-  const untried = await readChains(c, await chainsToRead(c, today), today);
+  const dry = config.solana === 'dry' ? await loadSolanaDry(c, today) : null;
+  const solana: SolanaMode = config.solana === 'dry' && dry === null ? 'off' : config.solana;
+  const tried = await readChains(c, await chainsToRead(c, today, solana, dry), today, dry);
+  const untried = dry === null ? tried : tried.filter((ch) => ch.reader.family !== 'solana');
   if (untried.length > 0 && now.getUTCHours() < CLOSE_HOUR_UTC) return;
-  await publishPassport(c, await evaluateDay(c, { today, since, config }));
+  await publishPassport(c, await evaluateDay(c, day));
   await store.setMeta(db, META.evaluated, today);
   await store.setMeta(db, META.notes, notes);
   if (untried.length > 0) {
     await c.alert('passport-incomplete', `The Passport reading for ${today} was evaluated incomplete at ${now.getUTCHours()}:00 UTC; not read: ${untried.map((ch) => ch.ref.name).join(', ')}`);
   }
+  if (solana === 'dry') await publishSolanaDry(c, day, dry);
+}
+
+const SOLANA_DRY_ALERT = 'passport-solana-dry';
+
+/** A dry state that cannot be loaded leaves Solana unread this run; the EVM chains and the public day go on. */
+async function loadSolanaDry(c: RunContext, today: string): Promise<passportStore.SolanaDryState | null> {
+  try {
+    return await passportStore.loadSolanaDryState(c.env.ARCHIVE, today);
+  } catch (err) {
+    await c.alert(SOLANA_DRY_ALERT, `Passport could not load Solana's dry state for ${today}, so Solana is not read this run: ${messageOf(err)}`);
+    return null;
+  }
+}
+
+/** A dry state that cannot be saved loses only Solana's dry reading; the EVM chains and the public day go on. */
+async function saveSolanaDry(c: RunContext, state: passportStore.SolanaDryState): Promise<void> {
+  try {
+    await passportStore.saveSolanaDryState(c.env.ARCHIVE, state);
+  } catch (err) {
+    await c.alert(SOLANA_DRY_ALERT, `Passport could not save Solana's dry state for ${state.day}: ${messageOf(err)}`);
+  }
+}
+
+/** KTD5: a dry run writes nothing to D1, so the Squads vault matches it finds last only for the run. */
+function runSquadsVaultCache(): SquadsVaultCache {
+  const matches = new Map<string, SquadsMatch>();
+  return {
+    get: async (vault) => matches.get(vault) ?? null,
+    put: async (vault, match) => {
+      matches.set(vault, match);
+    },
+  };
 }
 
 /** The launch watermark. The first run with PASSPORT on clears whatever a dry run stored and starts the record (KTD20). */
@@ -109,41 +150,53 @@ const listedSince = (c: RunContext) => new Date(c.deps.now().getTime() - LISTED_
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-type ChainAccess = { design: DesignReason } | { design: null; rpcUrl: string; registry: string };
+type ChainReader = { family: 'evm'; rpcUrl: string; registry: string } | { family: 'solana'; rpcUrl: string; historyRpcUrl: string };
+type ChainAccess = { design: DesignReason } | { design: null; reader: ChainReader };
 
-/** KTD8: rows on a chain with a design reason are never read, and every result on them is "not readable" with that reason. */
-function chainAccess(ref: ChainRef | undefined): ChainAccess {
+/**
+ * KTD8: rows on a chain with a design reason are never read, and every result on them is "not readable" with that reason.
+ * Solana is readable only where its switch lets it be (KTD6); every other non-EVM chain stays `non-evm-chain`.
+ */
+function chainAccess(ref: ChainRef | undefined, solanaReadable: boolean): ChainAccess {
   if (ref === undefined) return { design: 'no-endpoint' };
+  if (solanaReadable && ref.family === 'SVM' && ref.selector === SOLANA_SELECTOR) {
+    const rpcUrl = RPC_BY_NAME[ref.name];
+    return rpcUrl === undefined ? { design: 'no-endpoint' } : { design: null, reader: { family: 'solana', rpcUrl, historyRpcUrl: endpoints.solanaHistory } };
+  }
   if (ref.family !== 'EVM') return { design: 'non-evm-chain' };
   const endpoint = chainEndpoint(ref);
-  if (endpoint.ok) return { design: null, rpcUrl: endpoint.rpcUrl, registry: endpoint.tokenAdminRegistry };
+  if (endpoint.ok) return { design: null, reader: { family: 'evm', rpcUrl: endpoint.rpcUrl, registry: endpoint.tokenAdminRegistry } };
   return { design: endpoint.reason === 'no endpoint' ? 'no-endpoint' : 'no-registry' };
 }
 
 interface ReadableChain {
   ref: ChainRef;
-  rpcUrl: string;
-  registry: string;
+  reader: ChainReader;
   state: passportStore.ChainState | undefined;
+  /** Every chain the chains table holds, as chainsToRead loaded them. */
+  refs: ReadonlyMap<string, ChainRef>;
 }
+
+/** With PASSPORT_SOLANA dry, Solana's state comes from and goes to the archive (KTD5); every other chain's from passport_chains. */
+const inDryState = (chain: { reader: ChainReader }, dry: passportStore.SolanaDryState | null): dry is passportStore.SolanaDryState => dry !== null && chain.reader.family === 'solana';
 
 /** A chain is done for the day once it read, or once its second try failed. */
 const needsReading = (state: passportStore.ChainState | undefined, today: string) =>
   state === undefined || (state.okDay !== today && !(state.triedDay === today && state.attempts >= TRIES_PER_DAY));
 
 /** The chains still to read today, in selector order: the cursor is each chain's own state in passport_chains. */
-async function chainsToRead(c: RunContext, today: string): Promise<ReadableChain[]> {
+async function chainsToRead(c: RunContext, today: string, solana: SolanaMode, dry: passportStore.SolanaDryState | null): Promise<ReadableChain[]> {
   const db = c.env.DB;
   const refs = await store.chainRefs(db);
   const candidates = (await passportStore.listedChains(db, listedSince(c))).flatMap((selector) => {
     const ref = refs.get(selector);
     if (ref === undefined) return [];
-    const access = chainAccess(ref);
-    return access.design === null ? [{ ref, rpcUrl: access.rpcUrl, registry: access.registry }] : [];
+    const access = chainAccess(ref, solana !== 'off');
+    return access.design === null ? [{ ref, reader: access.reader, refs }] : [];
   });
-  const states = await passportStore.chainStates(db, candidates.map((ch) => ch.ref.selector));
+  const states = await passportStore.chainStates(db, candidates.filter((ch) => !inDryState(ch, dry)).map((ch) => ch.ref.selector));
   return candidates
-    .map((ch) => ({ ...ch, state: states.get(ch.ref.selector) }))
+    .map((ch) => ({ ...ch, state: inDryState(ch, dry) ? (dry.chain ?? undefined) : states.get(ch.ref.selector) }))
     .filter((ch) => needsReading(ch.state, today))
     .sort((a, b) => bySelector(a.ref.selector, b.ref.selector));
 }
@@ -152,7 +205,7 @@ async function chainsToRead(c: RunContext, today: string): Promise<ReadableChain
  * Reads chains while the budget allows a whole chain; returns those still untried, a chain awaiting its second try or
  * a block from today included.
  */
-async function readChains(c: RunContext, chains: readonly ReadableChain[], today: string): Promise<ReadableChain[]> {
+async function readChains(c: RunContext, chains: readonly ReadableChain[], today: string, dry: passportStore.SolanaDryState | null): Promise<ReadableChain[]> {
   const deadline = Math.min(c.deps.now().getTime() + RUN_BUDGET_MS, c.invokedAt.getTime() + INVOCATION_READ_WINDOW_MS);
   let onRamps: LaneOnRamps | null | undefined;
   const untried: ReadableChain[] = [];
@@ -161,8 +214,16 @@ async function readChains(c: RunContext, chains: readonly ReadableChain[], today
       untried.push(chain);
       continue;
     }
-    if (onRamps === undefined) onRamps = await laneOnRamps(c, today);
-    if (onRamps === null || (await readChain(c, chain, onRamps[chain.ref.selector] ?? {}, today)) === 'retry') untried.push(chain);
+    let chainOnRamps: Readonly<Record<string, string>> = {};
+    if (chain.reader.family === 'evm') {
+      if (onRamps === undefined) onRamps = await laneOnRamps(c, today);
+      if (onRamps === null) {
+        untried.push(chain);
+        continue;
+      }
+      chainOnRamps = onRamps[chain.ref.selector] ?? {};
+    }
+    if ((await readChain(c, chain, chainOnRamps, today, dry)) === 'retry') untried.push(chain);
   }
   return untried;
 }
@@ -191,19 +252,60 @@ type ReadRow = Extract<RowReading, { status: 'read' }>;
 
 const partyAddresses = (settings: RawSettings) => PARTY_ROLES.flatMap((role) => {
   const party = settings.parties[role];
-  return party.state === 'address' ? [party.address.toLowerCase()] : [];
+  return party.state === 'address' ? [addressKey(party.address)] : [];
 });
 
+/** One chain's reading before it is stored: the day its block or slot fell on, its rows and their parties classified. */
+interface ChainReading {
+  readOn: string;
+  readings: RowReading[];
+  parties: ReadonlyMap<string, PartyClassification>;
+  lastBlock: number;
+  transport: passportStore.ChainState['transport'];
+}
+
+interface ReadInput {
+  chain: ReadableChain;
+  tokens: readonly string[];
+  onRamps: Readonly<Record<string, string>>;
+  today: string;
+}
+
+/** An EVM chain at one pinned block (KTD5); null for a block from before today, read before any registry call. */
+async function readEvmChain(deps: HttpDeps, reader: Extract<ChainReader, { family: 'evm' }>, { chain, tokens, onRamps, today }: ReadInput): Promise<ChainReading | null> {
+  const pinned = await openChain(deps, reader.rpcUrl, { chainId: Number(chain.ref.chainId), lastBlock: chain.state?.lastBlock ?? null });
+  const readOn = dayOf(new Date(pinned.timestamp * 1000));
+  if (readOn !== today) return null;
+  const readings = await readPassportChain(deps, pinned, { registry: reader.registry, onRamps, tokens });
+  const parties = await classifyParties(deps, pinned, readRows(readings).flatMap((r) => partyAddresses(r.settings)));
+  return { readOn, readings, parties, lastBlock: pinned.block, transport: pinned.multicall3 ? 'multicall3' : 'single' };
+}
+
 /**
- * One chain at one pinned block (KTD5): registry rows, then their parties. A request made past the chain's time limit
- * stops the reading. A failure is tried once more in a later run before it counts; one past the time limit counts at once.
- * A pinned block from before today's midnight is left for a later run, with no try used and nothing written: a reading
- * dated the day before would never count as read today nor set its rows' baseline (R33). From 03:00 UTC every block
- * openChain accepts is from today.
+ * Solana, one snapshot per account batch (KTD8); its lanes are the chain configs found for every other chain the chains
+ * table holds (KTD11). Null for a reading dated before today. Squads vault matches go to `squads` (KTD9).
  */
-async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<Record<string, string>>, today: string): Promise<'read' | 'retry' | 'failed'> {
+async function readSolana(deps: HttpDeps, reader: Extract<ChainReader, { family: 'solana' }>, squads: SquadsVaultCache, { chain, tokens, today }: ReadInput): Promise<ChainReading | null> {
+  const remoteChains = [...chain.refs.values()].filter((ref) => ref.selector !== SOLANA_SELECTOR).map((ref) => ({ selector: ref.selector, family: ref.family }));
+  const reading = await readSolanaChain(deps, reader.rpcUrl, { tokens, remoteChains });
+  if (reading.readOn !== today) return null;
+  const addresses = readRows(reading.readings).flatMap((r) => partyAddresses(r.settings));
+  const parties = await classifySolanaParties(deps, reader, addresses, squads);
+  return { readOn: reading.readOn, readings: reading.readings, parties, lastBlock: reading.slot, transport: null };
+}
+
+const readRows = (readings: readonly RowReading[]) => readings.filter((r): r is ReadRow => r.status === 'read');
+
+/**
+ * One chain's reading, stored with its chain state. A request made past the chain's time limit stops the reading. A
+ * failure is tried once more in a later run before it counts; one past the time limit counts at once. A reading dated
+ * before today's midnight is left for a later run, with no try used and nothing written: a reading dated the day before
+ * would never count as read today nor set its rows' baseline (R33). From 03:00 UTC every block openChain accepts is from
+ * today. With PASSPORT_SOLANA dry, Solana's reading and state go to the archive's state file instead (KTD5).
+ */
+async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<Record<string, string>>, today: string, dry: passportStore.SolanaDryState | null): Promise<'read' | 'retry' | 'failed'> {
   const db = c.env.DB;
-  const { ref, state } = chain;
+  const { ref, state, reader } = chain;
   const limitAt = c.deps.now().getTime() + CHAIN_TIME_LIMIT_MS;
   const pastLimit = () => c.deps.now().getTime() >= limitAt;
   const overLimit = () => new ChainReadError('endpoint', `${ref.name}: the reading passed its ${CHAIN_TIME_LIMIT_MS / 1000} s time limit`);
@@ -218,29 +320,33 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
     },
   };
   const tries = (state?.triedDay === today ? state.attempts : 0) + 1;
+  const toDryState = inDryState(chain, dry) ? dry : null;
   try {
     const tokens = await passportStore.listedTokens(db, ref.selector, listedSince(c));
-    const pinned = await openChain(deps, chain.rpcUrl, { chainId: Number(ref.chainId), lastBlock: state?.lastBlock ?? null });
-    const readOn = dayOf(new Date(pinned.timestamp * 1000));
-    if (readOn !== today) return 'retry';
-    const readings = await readPassportChain(deps, pinned, { registry: chain.registry, onRamps, tokens });
-    const read = readings.filter((r): r is ReadRow => r.status === 'read');
-    const parties = await classifyParties(deps, pinned, read.flatMap((r) => partyAddresses(r.settings)));
+    const input: ReadInput = { chain, tokens, onRamps, today };
+    const squads = toDryState !== null ? runSquadsVaultCache() : passportStore.squadsVaultCache(db);
+    const read = reader.family === 'evm' ? await readEvmChain(deps, reader, input) : await readSolana(deps, reader, squads, input);
+    if (read === null) return 'retry';
     if (pastLimit()) throw overLimit();
 
-    const stored = await passportStore.storedReadings(db, ref.selector);
-    const original = new Map(tokens.map((t) => [t.toLowerCase(), t]));
-    const rows = read.map((r) => {
-      const address = original.get(r.token) ?? r.token;
-      const reading: StoredReading = { readOn, settings: r.settings, parties: partiesOf(r.settings, parties) };
-      return rowWrite(ref.selector, address, reading, stored.get(address)?.reading ?? null);
-    });
-    await passportStore.saveChainReading(db, ref.selector, rows, {
-      chain: ref.selector, lastBlock: pinned.block, okDay: today, failures: 0, transport: pinned.multicall3 ? 'multicall3' : 'single', triedDay: today, attempts: tries,
-    });
-    const unread = readings.filter((r) => r.status === 'unread');
+    const original = new Map(tokens.map((t) => [addressKey(t), t]));
+    const rows = readRows(read.readings).map((r) => ({ address: original.get(addressKey(r.token)) ?? r.token, reading: { readOn: read.readOn, settings: r.settings, parties: partiesOf(r.settings, read.parties) } }));
+    const chainState: passportStore.ChainState = {
+      chain: ref.selector, lastBlock: read.lastBlock, okDay: today, failures: 0, transport: read.transport, triedDay: today, attempts: tries,
+    };
+    if (toDryState !== null) {
+      const fresh = new Set(rows.map((r) => r.address));
+      toDryState.rows = [...toDryState.rows.filter((r) => !fresh.has(r.address)), ...rows];
+      toDryState.chain = chainState;
+      await saveSolanaDry(c, toDryState);
+    } else {
+      const stored = await passportStore.storedReadings(db, ref.selector);
+      const writes = rows.map((r) => rowWrite(ref.selector, r.address, r.reading, stored.get(r.address)?.reading ?? null));
+      await passportStore.saveChainReading(db, ref.selector, writes, chainState);
+    }
+    const unread = read.readings.filter((r) => r.status === 'unread');
     if (unread.length > 0) {
-      const named = unread.map((r) => `${original.get(r.token) ?? r.token} (${r.failures[0]})`).join('; ');
+      const named = unread.map((r) => `${original.get(addressKey(r.token)) ?? r.token} (${r.failures[0]})`).join('; ');
       await c.alert(`passport-calls:${ref.selector}`, `Passport kept the stored reading of ${unread.length} rows on ${ref.name} whose calls failed: ${named}`);
     }
     return 'read';
@@ -248,9 +354,15 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
     const final = pastLimit() || tries >= TRIES_PER_DAY;
     const failures = (state?.failures ?? 0) + (final ? 1 : 0);
     console.warn(`Passport reading of ${ref.name} failed (try ${tries}): ${messageOf(err)}`);
-    await passportStore.saveChainState(db, {
+    const failed: passportStore.ChainState = {
       chain: ref.selector, lastBlock: state?.lastBlock ?? null, okDay: state?.okDay ?? null, failures, transport: state?.transport ?? null, triedDay: today, attempts: final ? TRIES_PER_DAY : tries,
-    });
+    };
+    if (toDryState !== null) {
+      toDryState.chain = failed;
+      await saveSolanaDry(c, toDryState);
+    } else {
+      await passportStore.saveChainState(db, failed);
+    }
     if (final && failures >= CHAIN_ALERT_AFTER) await c.alert(`passport-chain:${ref.selector}`, `Passport could not read ${ref.name} on ${failures} days in a row: ${messageOf(err)}`);
     return final ? 'failed' : 'retry';
   }
@@ -290,7 +402,7 @@ function settingChanges(previous: StoredReading, next: StoredReading): SettingCh
     const from = previous.settings.parties[role];
     const to = next.settings.parties[role];
     if (!same(from, to)) out.push({ setting: `parties.${role}`, from, to });
-    else if (to.state === 'address') diff(`signers.${role}`, previous.parties[to.address.toLowerCase()], next.parties[to.address.toLowerCase()]);
+    else if (to.state === 'address') diff(`signers.${role}`, previous.parties[addressKey(to.address)], next.parties[addressKey(to.address)]);
   }
   const before = previous.settings.lanes;
   const after = next.settings.lanes;
@@ -390,19 +502,60 @@ const rowKeysOf = (r: CheckResult): string[] =>
 /** A unit key's parts after its check: its row keys, and for a lane a remote selector or `*`, which name no row. */
 const unitRowKeys = (unit: string): string[] => unit.split('/').slice(1);
 
+/** The registry rows the day evaluates, each with its stored row and design reason, and every stored unit. */
+interface DayRows {
+  refs: Map<string, ChainRef>;
+  listed: Member[];
+  delisted: PublishRow[];
+  storedUnits: passportStore.StoredUnit[];
+}
+
+/** `dryReadings` stand in for the stored readings of Solana's rows in the dry evaluation (KTD5), by row key. */
+async function loadDayRows(c: RunContext, today: string, solanaReadable: boolean, dryReadings?: ReadonlyMap<string, StoredReading>): Promise<DayRows> {
+  const db = c.env.DB;
+  const refs = await store.chainRefs(db);
+  const registry = await passportStore.registryRows(db);
+  const storedRows = new Map((await passportStore.storedRows(db)).map((r) => [rowKey(r.chain, r.address), r]));
+  const storedUnits = await passportStore.storedUnits(db);
+  const listedFrom = listedSince(c);
+  const listed: Member[] = [];
+  const delisted: PublishRow[] = [];
+  for (const r of registry) {
+    const key = rowKey(r.chain, r.address);
+    const dry = dryReadings?.get(key);
+    const kept = storedRows.get(key);
+    const stored = dry === undefined ? kept : { ...(kept ?? unreadRow(r)), reading: JSON.stringify(dry), read_day: dry.readOn };
+    const design = chainAccess(refs.get(r.chain), solanaReadable).design;
+    if (r.last_seen >= listedFrom) listed.push({ key, registry: r, stored, design, firstSeen: dayOf(r.first_seen) });
+    else delisted.push({ registry: r, stored, design, delistedOn: stored?.delisted_day ?? today });
+  }
+  return { refs, listed, delisted, storedUnits };
+}
+
+const unreadRow = (r: passportStore.RegistryRow): passportStore.StoredRow => ({
+  chain: r.chain, address: r.address, reading: null, read_day: null, first_read_day: null, changed: null, arrival: null, arrival_day: null, delisted_day: null,
+});
+const groupIdOf = (r: passportStore.RegistryRow) => r.group_id ?? rowKey(r.chain, r.address);
+const selectorsByName = (refs: ReadonlyMap<string, ChainRef>) => new Map([...refs.values()].map((ref) => [ref.name, ref.selector]));
+
+function pagesOf(groups: ReadonlyMap<string, Member[]>, delisted: ReadonlyMap<string, PublishRow[]>, results: ReadonlyMap<string, CheckResult[]>): PublishGroup[] {
+  return [...new Set([...groups.keys(), ...delisted.keys()])].map((id) => ({
+    id,
+    rows: [...(groups.get(id) ?? []).map((m): PublishRow => ({ registry: m.registry, stored: m.stored, design: m.design, delistedOn: null })), ...(delisted.get(id) ?? [])],
+    results: results.get(id) ?? [],
+  }));
+}
+
 /**
  * Evaluates every group from the stored readings (U5), steps each result's wire state (U6), confirms arrivals, and replaces
  * the day's post records. A second evaluation on the same day replays from each state's `before`, so it replaces the first.
  * Returns what publishing needs, from the rows and readings already loaded here, so the files cost no second read of them.
+ * Solana rows count as read only with PASSPORT_SOLANA on (KTD5).
  */
 async function evaluateDay(c: RunContext, input: DayInput): Promise<Publication> {
   const db = c.env.DB;
-  const refs = await store.chainRefs(db);
-  const selectors = new Map([...refs.values()].map((ref) => [ref.name, ref.selector]));
-  const day: Evaluation = { ...input, corrections: passportCorrections(c.passportNotes, selectors), correctedFrom: await correctedFrom(db, input.today) };
-  const registry = await passportStore.registryRows(db);
-  const storedRows = new Map((await passportStore.storedRows(db)).map((r) => [rowKey(r.chain, r.address), r]));
-  const storedUnits = await passportStore.storedUnits(db);
+  const { refs, listed: listedRows, delisted: delistedRows, storedUnits } = await loadDayRows(c, input.today, input.config.solana === 'on');
+  const day: Evaluation = { ...input, corrections: passportCorrections(c.passportNotes, selectorsByName(refs)), correctedFrom: await correctedFrom(db, input.today) };
   const unitsByRow = groupBy(storedUnits, (u) => rowKey(u.chain, u.address));
 
   const queue: D1PreparedStatement[] = [];
@@ -412,21 +565,12 @@ async function evaluateDay(c: RunContext, input: DayInput): Promise<Publication>
   };
 
   await passportStore.clearEvaluationLog(db, day.today);
-  const listedFrom = listedSince(c);
-  const listedRows: Member[] = [];
-  const delistedRows: PublishRow[] = [];
-  for (const r of registry) {
-    const key = rowKey(r.chain, r.address);
-    const stored = storedRows.get(key);
-    const listed = r.last_seen >= listedFrom;
-    const marked = stored?.delisted_day != null;
-    if (!listed && !marked) await write(passportStore.delistStatement(db, r.chain, r.address, day.today));
-    if (listed && marked) await write(passportStore.delistStatement(db, r.chain, r.address, null));
-    const design = chainAccess(refs.get(r.chain)).design;
-    if (listed) listedRows.push({ key, registry: r, stored, design, firstSeen: dayOf(r.first_seen) });
-    else delistedRows.push({ registry: r, stored, design, delistedOn: stored?.delisted_day ?? day.today });
+  for (const m of listedRows) {
+    if (m.stored?.delisted_day != null) await write(passportStore.delistStatement(db, m.registry.chain, m.registry.address, null));
   }
-  const groupIdOf = (r: passportStore.RegistryRow) => r.group_id ?? rowKey(r.chain, r.address);
+  for (const r of delistedRows) {
+    if (r.stored?.delisted_day == null) await write(passportStore.delistStatement(db, r.registry.chain, r.registry.address, day.today));
+  }
   const groups = groupBy(listedRows, (m) => groupIdOf(m.registry));
   const delisted = groupBy(delistedRows, (r) => groupIdOf(r.registry));
 
@@ -455,13 +599,49 @@ async function evaluateDay(c: RunContext, input: DayInput): Promise<Publication>
     await c.alert('passport-cap', `${tokens} tokens have Passport posts on ${day.today}: ${WIRE_TOKEN_POSTS} get their own post and ${summary.groupIds.length} share the summary`);
   }
 
-  const pages: PublishGroup[] = [...new Set([...groups.keys(), ...delisted.keys()])].map((id) => ({
-    id,
-    rows: [...(groups.get(id) ?? []).map((m): PublishRow => ({ registry: m.registry, stored: m.stored, design: m.design, delistedOn: null })), ...(delisted.get(id) ?? [])],
-    results: tally.results.get(id) ?? [],
-  }));
-  return { mode: day.config.mode, day: day.today, since: day.since, refs, groups: pages };
+  return { mode: day.config.mode, day: day.today, since: day.since, refs, groups: pagesOf(groups, delisted, tally.results) };
 }
+
+/**
+ * KTD5: with PASSPORT_SOLANA dry, the day's results as they would be with Solana read, from the stored rows and the
+ * archive's Solana readings, published to the archive. It writes nothing to D1: no wire state steps, no arrival, log or
+ * post record is written. `dry` is the state this run already loaded, or null to load it. A failure here is alerted,
+ * never thrown: the day's production state is already written.
+ */
+async function publishSolanaDry(c: RunContext, input: DayInput, dry: passportStore.SolanaDryState | null): Promise<void> {
+  if (input.config.solana !== 'dry') return;
+  try {
+    await evaluateSolanaDry(c, input, dry);
+  } catch (err) {
+    await c.alert(SOLANA_DRY_ALERT, `Passport could not publish Solana's dry evaluation for ${input.today}: ${messageOf(err)}`);
+  }
+}
+
+async function evaluateSolanaDry(c: RunContext, input: DayInput, dry: passportStore.SolanaDryState | null): Promise<void> {
+  const state = dry ?? (await passportStore.loadSolanaDryState(c.env.ARCHIVE, input.today));
+  const dryReadings = new Map(state.rows.map((r) => [rowKey(SOLANA_SELECTOR, r.address), r.reading]));
+  const { refs, listed, delisted, storedUnits } = await loadDayRows(c, input.today, true, dryReadings);
+  const corrections = passportCorrections(c.passportNotes, selectorsByName(refs));
+  const unitsByRow = groupBy(storedUnits, (u) => rowKey(u.chain, u.address));
+  const groups = groupBy(listed, (m) => groupIdOf(m.registry));
+  const results = new Map([...groups].map(([groupId, members]) => {
+    const previous = members.flatMap((m) => unitsByRow.get(m.key) ?? []).map((u) => JSON.parse(u.result) as CheckResult);
+    return [groupId, evaluateChecks({ rows: passportRows(members), corrections, previous, verifierNames: VERIFIER_NAMES, today: input.today })];
+  }));
+  const pages = pagesOf(groups, groupBy(delisted, (r) => groupIdOf(r.registry)), results);
+  await publishPassport(c, { mode: 'solana-dry', day: input.today, since: input.since, refs, groups: pages });
+}
+
+const passportRows = (members: readonly Member[]): PassportRow[] => members.map((m) => ({
+  chain: m.registry.chain,
+  token: m.registry.address,
+  symbol: m.registry.symbol,
+  name: m.registry.name,
+  decimals: m.registry.decimals,
+  priceUsd: null,
+  unreadableByDesign: m.design,
+  reading: m.stored ? passportStore.readingOf(m.stored) : null,
+}));
 
 function displayName(members: readonly Member[]): string {
   const name = groupName(members.map((m) => ({ chain: m.registry.chain, token: m.registry.address, symbol: m.registry.symbol, name: m.registry.name })));
@@ -494,17 +674,7 @@ function evaluateGroup(db: D1Database, groupId: string, members: readonly Member
 
   const stored = members.flatMap((m) => unitsByRow.get(m.key) ?? []);
   const storedByUnit = new Map(stored.map((u) => [u.unit, u]));
-  const rows: PassportRow[] = members.map((m) => ({
-    chain: m.registry.chain,
-    token: m.registry.address,
-    symbol: m.registry.symbol,
-    name: m.registry.name,
-    decimals: m.registry.decimals,
-    priceUsd: null,
-    unreadableByDesign: m.design,
-    reading: m.stored ? passportStore.readingOf(m.stored) : null,
-  }));
-  const results = evaluateChecks({ rows, corrections: day.corrections, previous: stored.map((u) => JSON.parse(u.result) as CheckResult), verifierNames: VERIFIER_NAMES, today });
+  const results = evaluateChecks({ rows: passportRows(members), corrections: day.corrections, previous: stored.map((u) => JSON.parse(u.result) as CheckResult), verifierNames: VERIFIER_NAMES, today });
   tally.results.set(groupId, results);
 
   const changed = new Map<Member, string[]>();

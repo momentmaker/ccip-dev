@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { decodeAggregate3, decodeValue, encodeAggregate3, HEX_DATA, MULTICALL3, type EvmCall } from './evm-abi';
-import { ethRpc, HEX_QUANTITY, isRevert, NO_RESULT, toHex, type Fetcher } from './eth-rpc';
+import { ethRpc, HEX_QUANTITY, isRevert, NO_RESULT, toHex, type Fetcher, type JsonRpcCall } from './eth-rpc';
 import { retryAfterMs, type HttpDeps } from './http';
 
 export const READ_DEFAULTS = { confirmations: 12, maxAgeS: 3 * 3600, batchSize: 100 } as const;
@@ -58,9 +58,10 @@ function isRetryable(err: unknown): boolean {
 
 /**
  * One JSON-RPC request, retried on a retryable error; after the last attempt the endpoint counts as no longer answering.
- * An HTTP 429 or 503 gets a longer schedule, or the wait its Retry-After asks for, up to MAX_RETRY_AFTER_MS.
+ * An HTTP 429 or 503 gets a longer schedule, or the wait its Retry-After asks for, up to MAX_RETRY_AFTER_MS. `call` makes
+ * each attempt: ethRpc by default, or another family's JSON-RPC call.
  */
-async function request(deps: HttpDeps, rpcUrl: string, method: string, params: unknown[]): Promise<unknown> {
+export async function rpcRequest(deps: HttpDeps, rpcUrl: string, method: string, params: unknown[], call: JsonRpcCall = ethRpc): Promise<unknown> {
   const last = { retryAfterMs: null as number | null };
   const timed: Fetcher = {
     fetch: async (input, init) => {
@@ -71,7 +72,7 @@ async function request(deps: HttpDeps, rpcUrl: string, method: string, params: u
   };
   for (let attempt = 1; ; attempt++) {
     try {
-      return await ethRpc(timed, rpcUrl, method, params);
+      return await call(timed, rpcUrl, method, params);
     } catch (err) {
       if (!isRetryable(err)) {
         if (REFUSED_STATE.test(messageOf(err))) throw new ChainReadError('endpoint', `${rpcUrl}: ${method} refused: ${messageOf(err)}`);
@@ -87,7 +88,7 @@ async function request(deps: HttpDeps, rpcUrl: string, method: string, params: u
 
 async function openingStep<T>(deps: HttpDeps, rpcUrl: string, method: string, params: unknown[], parse: (value: unknown) => T): Promise<T> {
   try {
-    return parse(await request(deps, rpcUrl, method, params));
+    return parse(await rpcRequest(deps, rpcUrl, method, params));
   } catch (err) {
     if (err instanceof ChainReadError) throw err;
     throw new ChainReadError('endpoint', `${rpcUrl}: ${method} failed: ${messageOf(err)}`);
@@ -100,7 +101,7 @@ async function multicallMatches(deps: HttpDeps, rpcUrl: string, chainId: number,
   const code = await openingStep(deps, rpcUrl, 'eth_getCode', [MULTICALL3.address, blockTag], (v) => z.string().regex(HEX_DATA).parse(v));
   if (code === '0x') return false;
   try {
-    const answer = await request(deps, rpcUrl, 'eth_call', [{ to: MULTICALL3.address, data: MULTICALL3.getChainId }, blockTag]);
+    const answer = await rpcRequest(deps, rpcUrl, 'eth_call', [{ to: MULTICALL3.address, data: MULTICALL3.getChainId }, blockTag]);
     return decodeValue(answer, 'uint256') === BigInt(chainId);
   } catch (err) {
     if (err instanceof ChainReadError) throw err;
@@ -130,7 +131,7 @@ export async function openChain(deps: HttpDeps, rpcUrl: string, options: OpenCha
 
 async function nodeRead(deps: HttpDeps, chain: PinnedChain, method: string, params: unknown[]): Promise<CallResult> {
   try {
-    const data = await request(deps, chain.rpcUrl, method, params);
+    const data = await rpcRequest(deps, chain.rpcUrl, method, params);
     if (typeof data !== 'string' || !HEX_DATA.test(data)) return { status: 'failed', reason: 'malformed answer' };
     return { status: 'answered', data: data.toLowerCase() };
   } catch (err) {
@@ -157,7 +158,7 @@ export function readStorage(deps: HttpDeps, chain: PinnedChain, address: string,
 async function readBatch(deps: HttpDeps, chain: PinnedChain, calls: readonly EvmCall[]): Promise<CallResult[]> {
   if (calls.length === 1) return [await readOne(deps, chain, calls[0]!)];
   try {
-    const answer = await request(deps, chain.rpcUrl, 'eth_call', [{ to: MULTICALL3.address, data: encodeAggregate3(calls) }, toHex(chain.block)]);
+    const answer = await rpcRequest(deps, chain.rpcUrl, 'eth_call', [{ to: MULTICALL3.address, data: encodeAggregate3(calls) }, toHex(chain.block)]);
     const results = decodeAggregate3(answer);
     if (results !== null && results.length === calls.length) {
       return results.map((r): CallResult => (r.success ? { status: 'answered', data: r.data } : { status: 'reverted' }));

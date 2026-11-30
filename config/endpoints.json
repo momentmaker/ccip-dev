@@ -70,7 +70,7 @@
     "rootstock-mainnet": "https://mycrypto.rsk.co",
     "sei-mainnet": "https://evm-rpc.sei-apis.com",
     "shibarium-mainnet": "https://rpc.shibarium.shib.io",
-    "solana-mainnet": "https://solana-rpc.publicnode.com",
+    "solana-mainnet": "https://api.mainnet-beta.solana.com",
     "soneium-mainnet": "https://rpc.soneium.org",
     "sonic-mainnet": "https://rpc.soniclabs.com",
     "stable-mainnet": "https://rpc.stable.xyz",
@@ -97,11 +97,13 @@
     "plume-mainnet": "https://explorer.plume.org",
     "polkadot-mainnet-astar": "https://blockscout.com/astar",
     "rootstock-mainnet": "https://rootstock.blockscout.com",
+    "solana-mainnet": "https://solscan.io",
     "soneium-mainnet": "https://soneium.blockscout.com",
     "tac-mainnet": "https://tac.blockscout.com"
   },
   "ethereumLogs": [
     "https://eth.api.pocket.network",
     "https://xrpc.cl/eth"
-  ]
+  ],
+  "solanaHistory": "https://api.mainnet-beta.solana.com"
 }

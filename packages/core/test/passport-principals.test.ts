@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { openChain, type PinnedChain } from '../src/evm-read';
 import type { HttpDeps } from '../src/http';
 import { classifyParties, METHOD_VERSION, SAFE_SINGLETONS, type PartyClassification } from '../src/passport-principals';
-import { evmCallKey, fakeEvmChain, fakeFetch, type FakeEvmChain, type FakeEvmChainOptions, type RecordedCall } from '../src/testing';
+import { classifySolanaParties } from '../src/passport-principals-solana';
+import { evmCallKey, fakeEvmChain, fakeFetch, jsonResponse, type FakeEvmChain, type FakeEvmChainOptions, type FakeRoute, type RecordedCall } from '../src/testing';
 import ethereum from './fixtures/passport/principals/ethereum.json';
 import zksync from './fixtures/passport/principals/zksync.json';
+import solana from './fixtures/passport/principals/solana.json';
 
 const RPC = 'https://rpc.example';
 const selector = (signature: string) => `0x${bytesToHex(keccak_256(utf8ToBytes(signature))).slice(0, 8)}`;
@@ -382,6 +384,21 @@ describe('classifyParties: reading', () => {
   });
 });
 
+/** Every party of the Solana recording, with no cached Squads match, so each vault is found from its history. */
+async function classifySolanaRecording(): Promise<Map<string, PartyClassification>> {
+  const accounts = solana.accounts as Record<string, unknown>;
+  const route: FakeRoute = (url, init) => {
+    const { method, params } = JSON.parse(String(init?.body)) as { method: string; params: unknown[] };
+    const result = (value: unknown) => jsonResponse({ jsonrpc: '2.0', id: 1, result: value });
+    if (method === 'getMultipleAccounts') return result({ context: { slot: solana.slot }, value: (params[0] as string[]).map((k) => accounts[k] ?? null) });
+    if (method === 'getSignaturesForAddress') return result((solana.signatures as Record<string, unknown[]>)[params[0] as string] ?? []);
+    if (method === 'getTransaction') return result((solana.transactions as Record<string, unknown>)[params[0] as string] ?? null);
+    throw new Error(`no answer for ${method} on ${url}`);
+  };
+  const cache = { get: async () => null, put: async () => {} };
+  return classifySolanaParties({ fetch: fakeFetch(route), sleep: async () => {}, clock: () => 0 }, { rpcUrl: RPC, historyRpcUrl: RPC }, Object.keys(solana.parties), cache);
+}
+
 describe('golden results', () => {
   it('match every fixture under the current method version', async () => {
     const results: Record<string, PartyClassification> = {};
@@ -390,6 +407,7 @@ describe('golden results', () => {
       for (const [address, classification] of await classify(recording, parties)) results[`${name}/${address}`] = classification;
     }
     for (const [name, { party, over }] of Object.entries(HAND_CASES)) results[`hand/${name}`] = await classifyOne(ethereum, party, over);
+    for (const [address, classification] of await classifySolanaRecording()) results[`solana/${address}`] = classification;
     const golden = `${JSON.stringify({ methodVersion: METHOD_VERSION, results }, null, 2)}\n`;
     await expect(golden).toMatchFileSnapshot('./fixtures/passport/principals/golden.json');
   });

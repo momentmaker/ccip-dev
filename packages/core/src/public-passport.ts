@@ -6,7 +6,7 @@ import type { VerifiedVia } from './passport-notes';
 import { envelope, STAKER_SHARDS } from './public';
 
 const CheckValueSchema = z.enum(['flagged', 'clear', 'not readable'] as const satisfies readonly CheckValue[]);
-const PARTY_KINDS = ['wallet', 'delegated-wallet', 'safe', 'mcms', 'timelock', 'absent', 'no-key', 'unidentified', 'unanswered'] as const satisfies readonly PartyFact['kind'][];
+const PARTY_KINDS = ['wallet', 'delegated-wallet', 'safe', 'mcms', 'timelock', 'squads', 'absent', 'no-key', 'unidentified', 'unanswered'] as const satisfies readonly PartyFact['kind'][];
 const POINTER_STATES = ['points', 'no-lane', 'wrong-token', 'pool-not-listed', 'not readable'] as const satisfies readonly PointerState[];
 const PartyRoleSchema = z.enum(PARTY_ROLES);
 const PassportRowRefSchema = z.object({ chain: z.string(), address: z.string() });
@@ -84,11 +84,15 @@ export const PassportLaneSchema = z.object({
   pointers: z.array(PassportPointerSchema),
 });
 
-/** One registry row. A row "no longer listed" since `delisted_on` has no results; `read_on` is its last reading's day. */
+/**
+ * One registry row. A row "no longer listed" since `delisted_on` has no results; `read_on` is its last reading's day.
+ * A Solana row's `pool` is the pool's State account and `pool_program` the program that owns it; EVM rows have no `pool_program`.
+ */
 export const PassportChainRowSchema = z.object({
   chain: z.string(),
   address: z.string(),
   pool: z.string().nullable(),
+  pool_program: z.string().optional(),
   read_on: z.string().nullable(),
   delisted_on: z.string().nullable(),
   unreadable: z.enum(DESIGN_REASONS).nullable(),

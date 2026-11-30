@@ -37,6 +37,8 @@ export interface Endpoints {
   rpc: Record<string, string>;
   explorer: Record<string, string>;
   ethereumLogs: string[];
+  /** Solana's history endpoint (getSignaturesForAddress, getTransaction), set by hand and carried over unchanged. */
+  solanaHistory?: string;
 }
 
 export interface Change {
@@ -262,6 +264,7 @@ export async function refreshEndpoints(input: {
       rpc: sortedRecord({ ...rpc.map, ...handEdited(current.rpc) }),
       explorer: sortedRecord({ ...explorer.map, ...handEdited(current.explorer) }),
       ethereumLogs,
+      ...(current.solanaHistory === undefined ? {} : { solanaHistory: current.solanaHistory }),
     },
     changes: [...rpc.changes, ...explorer.changes, ...logChanges],
   };
