@@ -385,7 +385,11 @@ describe('classifyParties: Safes with reviewed modules', () => {
 
   it('leaves the Safe unidentified when the module root does not read, and reads the other parties', async () => {
     const out = await classify(ethereum, [LIVE.safeWithModule, LIVE.safe130TwoOfThree], magpieWith([MODULE], { storageRoots: 'unsupported' }), { reviewedModules: MODULE_PINS });
-    expect(out.get(LIVE.safeWithModule)).toMatchObject({ kind: 'unidentified', reason: expect.stringMatching(new RegExp(`module ${MODULE}.*did not read`)) });
+    expect(out.get(LIVE.safeWithModule)).toMatchObject({
+      kind: 'unidentified',
+      reason: expect.stringMatching(new RegExp(`module ${MODULE}.*did not read`)),
+      moduleUnread: { chainId: 1, module: MODULE },
+    });
     expect(out.get(LIVE.safe130TwoOfThree)).toMatchObject({ kind: 'safe', signers: 2 });
   });
 
