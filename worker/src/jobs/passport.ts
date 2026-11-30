@@ -2,7 +2,7 @@ import {
   bySelector, ChainReadError, classifyParties, classifySolanaParties, confirmArrivals, createThrottle, dayOf, evaluateChecks, groupName, listLaneOnRamps, METHOD_VERSION, openChain, PARTY_ROLES,
   passportCorrections, passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, readSolanaChain, SOLANA_SELECTOR, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
   type ArrivalItem, type ArrivalReading, type ArrivingRow, type ChainRef, type CheckResult, type CheckValue, type Correction, type DesignReason, type HttpDeps, type LaneOnRamps,
-  type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type SquadsMatch, type SquadsVaultCache, type StoredReading,
+  type ModuleChange, type PartyClassification, type PassportRow, type ReviewedModules, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type SquadsMatch, type SquadsVaultCache, type StoredReading,
   type WireChange, type WireOutcome, type WireUnitState,
 } from '@ccip-dev/core';
 import { addressKey } from '@ccip-dev/core/addresses';
@@ -46,6 +46,7 @@ const WRITE_BATCH = 100;
 
 const META = { mode: 'passport:mode', since: 'passport:since', evaluated: 'passport:evaluated', onRamps: 'passport:onramps', notes: 'passport:notes' } as const;
 const VERIFIER_NAMES: Readonly<Record<string, Readonly<Record<string, string>>>> = directory.verifiers;
+const DIRECTORY_CHAINS: Readonly<Record<string, { chainId: number; tokenAdminRegistry: string }>> = directory.chains;
 const TOP_SETTINGS = ['administrator', 'pendingAdministrator', 'pool', 'poolType', 'hooks', 'allowedFinality'] as const satisfies readonly (keyof RawSettings)[];
 const LANE_SETTINGS = ['remoteToken', 'remotePools', 'outbound', 'inbound', 'fastOutbound', 'fastInbound', 'poolVerifiers', 'laneVerifiers'] as const satisfies readonly (keyof RawLane)[];
 const RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.rpc;
@@ -267,18 +268,19 @@ interface ChainReading {
 
 interface ReadInput {
   chain: ReadableChain;
+  reviewedModules: ReviewedModules;
   tokens: readonly string[];
   onRamps: Readonly<Record<string, string>>;
   today: string;
 }
 
 /** An EVM chain at one pinned block (KTD5); null for a block from before today, read before any registry call. */
-async function readEvmChain(deps: HttpDeps, reader: Extract<ChainReader, { family: 'evm' }>, { chain, tokens, onRamps, today }: ReadInput): Promise<ChainReading | null> {
+async function readEvmChain(deps: HttpDeps, reader: Extract<ChainReader, { family: 'evm' }>, { chain, tokens, onRamps, today, reviewedModules }: ReadInput): Promise<ChainReading | null> {
   const pinned = await openChain(deps, reader.rpcUrl, { chainId: Number(chain.ref.chainId), lastBlock: chain.state?.lastBlock ?? null });
   const readOn = dayOf(new Date(pinned.timestamp * 1000));
   if (readOn !== today) return null;
   const readings = await readPassportChain(deps, pinned, { registry: reader.registry, onRamps, tokens });
-  const parties = await classifyParties(deps, pinned, readRows(readings).flatMap((r) => partyAddresses(r.settings)), { proofRpcUrl: reader.proofRpcUrl });
+  const parties = await classifyParties(deps, pinned, readRows(readings).flatMap((r) => partyAddresses(r.settings)), { proofRpcUrl: reader.proofRpcUrl, reviewedModules });
   return { readOn, readings, parties, lastBlock: pinned.block, transport: pinned.multicall3 ? 'multicall3' : 'single' };
 }
 
@@ -324,7 +326,7 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
   const toDryState = inDryState(chain, dry) ? dry : null;
   try {
     const tokens = await passportStore.listedTokens(db, ref.selector, listedSince(c));
-    const input: ReadInput = { chain, tokens, onRamps, today };
+    const input: ReadInput = { chain, tokens, onRamps, today, reviewedModules: c.reviewedModules };
     const squads = toDryState !== null ? runSquadsVaultCache() : passportStore.squadsVaultCache(db);
     const read = reader.family === 'evm' ? await readEvmChain(deps, reader, input) : await readSolana(deps, reader, squads, input);
     if (read === null) return 'retry';
@@ -350,6 +352,12 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
       const named = unread.map((r) => `${original.get(addressKey(r.token)) ?? r.token} (${r.failures[0]})`).join('; ');
       await c.alert(`passport-calls:${ref.selector}`, `Passport kept the stored reading of ${unread.length} rows on ${ref.name} whose calls failed: ${named}`);
     }
+    for (const change of changedModules(read.parties)) {
+      await c.alert(
+        `passport-module-changed:${change.chainId}:${change.module}`,
+        `Passport's reviewed Safe module ${change.module} on ${ref.name} (chain ${change.chainId}) has changed since its review: pinned storage root ${change.pinnedRoot}, read ${change.readRoot}`,
+      );
+    }
     return 'read';
   } catch (err) {
     const final = pastLimit() || tries >= TRIES_PER_DAY;
@@ -367,6 +375,15 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
     if (final && failures >= CHAIN_ALERT_AFTER) await c.alert(`passport-chain:${ref.selector}`, `Passport could not read ${ref.name} on ${failures} days in a row: ${messageOf(err)}`);
     return final ? 'failed' : 'retry';
   }
+}
+
+/** KTD6: one entry per module, however many Safes on the chain enable it; a chain is read at most once a day, so each alerts once a day. */
+function changedModules(parties: ReadonlyMap<string, PartyClassification>): ModuleChange[] {
+  const changes = new Map<string, ModuleChange>();
+  for (const party of parties.values()) {
+    if (party.kind === 'unidentified' && party.moduleChanged !== undefined) changes.set(party.moduleChanged.module, party.moduleChanged);
+  }
+  return [...changes.values()];
 }
 
 function partiesOf(settings: RawSettings, classified: ReadonlyMap<string, PartyClassification>): Record<string, PartyClassification> {
@@ -458,6 +475,7 @@ interface DayInput {
 interface Evaluation extends DayInput {
   corrections: readonly Correction[];
   correctedFrom: ReadonlyMap<string, CheckValue | null>;
+  reviewedModules: ReviewedModules;
 }
 
 interface CorrectionDetail {
@@ -556,7 +574,7 @@ function pagesOf(groups: ReadonlyMap<string, Member[]>, delisted: ReadonlyMap<st
 async function evaluateDay(c: RunContext, input: DayInput): Promise<Publication> {
   const db = c.env.DB;
   const { refs, listed: listedRows, delisted: delistedRows, storedUnits } = await loadDayRows(c, input.today, input.config.solana === 'on');
-  const day: Evaluation = { ...input, corrections: passportCorrections(c.passportNotes, selectorsByName(refs)), correctedFrom: await correctedFrom(db, input.today) };
+  const day: Evaluation = { ...input, corrections: passportCorrections(c.passportNotes, selectorsByName(refs)), correctedFrom: await correctedFrom(db, input.today), reviewedModules: c.reviewedModules };
   const unitsByRow = groupBy(storedUnits, (u) => rowKey(u.chain, u.address));
 
   const queue: D1PreparedStatement[] = [];
@@ -627,7 +645,7 @@ async function evaluateSolanaDry(c: RunContext, input: DayInput, dry: passportSt
   const groups = groupBy(listed, (m) => groupIdOf(m.registry));
   const results = new Map([...groups].map(([groupId, members]) => {
     const previous = members.flatMap((m) => unitsByRow.get(m.key) ?? []).map((u) => JSON.parse(u.result) as CheckResult);
-    return [groupId, evaluateChecks({ rows: passportRows(members), corrections, previous, verifierNames: VERIFIER_NAMES, today: input.today })];
+    return [groupId, evaluateChecks({ rows: passportRows(members), corrections, previous, verifierNames: VERIFIER_NAMES, today: input.today, chains: DIRECTORY_CHAINS, reviewedModules: c.reviewedModules })];
   }));
   const pages = pagesOf(groups, groupBy(delisted, (r) => groupIdOf(r.registry)), results);
   await publishPassport(c, { mode: 'solana-dry', day: input.today, since: input.since, refs, groups: pages });
@@ -675,7 +693,7 @@ function evaluateGroup(db: D1Database, groupId: string, members: readonly Member
 
   const stored = members.flatMap((m) => unitsByRow.get(m.key) ?? []);
   const storedByUnit = new Map(stored.map((u) => [u.unit, u]));
-  const results = evaluateChecks({ rows: passportRows(members), corrections: day.corrections, previous: stored.map((u) => JSON.parse(u.result) as CheckResult), verifierNames: VERIFIER_NAMES, today });
+  const results = evaluateChecks({ rows: passportRows(members), corrections: day.corrections, previous: stored.map((u) => JSON.parse(u.result) as CheckResult), verifierNames: VERIFIER_NAMES, today, chains: DIRECTORY_CHAINS, reviewedModules: day.reviewedModules });
   tally.results.set(groupId, results);
 
   const changed = new Map<Member, string[]>();

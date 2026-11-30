@@ -1,4 +1,4 @@
-import { addDays, base58Decode, normalizeRegistryToken, passportNotesHash, type NetworkInfo, type PassportCorrection, type PassportNotes, type PassportStatement } from '@ccip-dev/core';
+import { addDays, base58Decode, normalizeRegistryToken, passportNotesHash, type NetworkInfo, type PassportCorrection, type PassportNotes, type PassportStatement, type ReviewedModules } from '@ccip-dev/core';
 import type { PassportShardFile } from '@ccip-dev/core/public-passport';
 import {
   evmCallKey, fakeEvmChain, fakeFetch, fakeSolanaNode, jsonResponse, solanaFixtureAccounts, type EvmHiccup, type FakeRoute, type RecordedCall, type RecordedSolanaAccount, type SolanaPoolFixture,
@@ -39,6 +39,7 @@ const ARBITRUM = net('ethereum-mainnet-arbitrum-1', '4949039107694359620', '4216
 const NOWHERE = net('nowhere-mainnet', '1111111111111111111', '777');
 
 const RPC: Record<string, string> = endpoints.rpc;
+const PROOFS: Record<string, string> = endpoints.proofs;
 const REGISTRY = directory.chains as Record<string, { tokenAdminRegistry: string }>;
 const LANES_URL = 'https://api.ccip.chain.link/v2/lanes';
 
@@ -74,6 +75,8 @@ interface ChainSpec {
   chain: NetworkInfo;
   calls: Record<string, RecordedCall>;
   storage?: Record<string, string>;
+  code?: Record<string, string>;
+  storageRoots?: Record<string, string>;
   chainId?: number;
   hiccups?: Partial<Record<string, EvmHiccup[]>>;
   onRequest?: (method: string) => void;
@@ -87,12 +90,13 @@ function chainRoute(spec: ChainSpec, day: string): FakeRoute {
     latest: BLOCK + 12,
     timestamp: Date.parse(spec.blockAt ?? `${day}T00:30:00.000Z`) / 1000,
     calls: spec.calls,
-    code: principals.code,
+    code: { ...principals.code, ...spec.code },
     storage: spec.storage,
+    storageRoots: spec.storageRoots,
     hiccups: spec.hiccups,
   });
   return (url, init) => {
-    if (url !== RPC[spec.chain.name]) return undefined;
+    if (url !== RPC[spec.chain.name] && url !== PROOFS[spec.chain.name]) return undefined;
     spec.onRequest?.((JSON.parse(String(init?.body)) as { method: string }).method);
     return fake(url, init);
   };
@@ -129,6 +133,7 @@ interface Run {
 
 interface RunOptions {
   passportNotes?: PassportNotes;
+  reviewedModules?: ReviewedModules;
   db?: D1Database;
   sleep?: (ms: number) => Promise<void>;
   clock?: () => number;
@@ -351,6 +356,44 @@ describe('runPassport readings and log', () => {
     for (const day of [RELISTED, addDays(RELISTED, 1), addDays(RELISTED, 2)]) await burnMintDay(day, WALLET);
     // #then
     expect({ delisted: (await passportRow(ETHEREUM, BURN_MINT.token))?.delisted_day, posts: await posts() }).toEqual({ delisted: null, posts: [] });
+  });
+});
+
+describe('runPassport reviewed Safe modules', () => {
+  const MODULE = '0xed5bd8416d59b05dd643f334dc9c858abe67b973';
+  const MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+  const PINNED_ROOT = `0x${'ab'.repeat(32)}`;
+  const READ_ROOT = `0x${'cd'.repeat(32)}`;
+  const PINS: ReviewedModules = { 1: { [MODULE]: { mastercopy: MASTERCOPY, storageRoot: PINNED_ROOT, reviewBlock: BLOCK - 100, reviewDate: D1, targets: [] } } };
+  const GET_MODULES = `0xcc2f8452${word('0x1')}${word('0xa')}`;
+  const modulesAnswer = `0x${word('0x40')}${word('0x1')}${word('0x1')}${word(MODULE)}` as RecordedCall;
+  const changedModuleDay = (day: string, hour: number) => run(at(day, hour), () => [ETH_LANES, chainRoute({
+    chain: ETHEREUM,
+    calls: { ...burnMintCalls(SAFE), [evmCallKey(SAFE, GET_MODULES)]: modulesAnswer },
+    storage: BURN_MINT.storage,
+    code: { [MODULE]: `0x363d3d373d3d3d363d73${MASTERCOPY.slice(2)}5af43d82803e903d91602b57fd5bf3` },
+    storageRoots: { [MODULE]: READ_ROOT },
+  }, day)], ON, { reviewedModules: PINS });
+  const moduleAlerts = (alerts: Harness['alerts']) => alerts.filter((a) => a.signature.startsWith('passport-module-changed'));
+
+  it('AE2: alerts once, naming the chain, the module and both roots, when a reviewed module\'s root has changed', async () => {
+    // #given
+    await seedBurnMint();
+    // #when
+    const { alerts } = await changedModuleDay(D1, 1);
+    // #then
+    const sent = moduleAlerts(alerts);
+    expect({ alerts: sent.length, named: [ETHEREUM.name, MODULE, PINNED_ROOT, READ_ROOT].every((part) => sent[0]?.text.includes(part)) }).toEqual({ alerts: 1, named: true });
+  });
+
+  it('does not repeat the alert in a second run the same day', async () => {
+    // #given
+    await seedBurnMint();
+    await changedModuleDay(D1, 1);
+    // #when
+    const { alerts } = await changedModuleDay(D1, 2);
+    // #then
+    expect(moduleAlerts(alerts)).toEqual([]);
   });
 });
 
