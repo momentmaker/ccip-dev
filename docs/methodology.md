@@ -307,6 +307,15 @@ from chain once a day, and every result carries the date of its reading.
   and router addresses and the verifier names come from `config/ccip-directory.json`, rebuilt daily from Chainlink's
   public directory; pool addresses come from each chain's TokenAdminRegistry. A chain's reading is rejected for the day
   when its chain id is wrong, its block is older than the last one accepted or its block's timestamp is too old.
+- **Solana:** the same daily reading, from Solana's accounts through a keyless public RPC. For each token, it reads the
+  router's registry entry for the mint and the lookup table it names, which gives the pool program and the pool's State
+  account. It then reads the State, the program and its ProgramData, and one chain-config account per remote chain.
+  Lanes are found by deriving that account for every CCIP chain; the ones that exist are the token's lanes. A lane with
+  CCIP 2.0 settings also has a 2.0 config and, for fast transfers, an override account. Accounts are fetched up to 100
+  at a time, each batch one snapshot, and the reading is dated by the lowest slot any batch answered from. The reading
+  is rejected for the day when the node's genesis hash is not Solana mainnet's, or that slot's block is more than three
+  hours old. A Solana row's pool is its State account, the address EVM pools name as the remote pool; the pool program
+  is shown beside it.
 - **Only settings are compared:** the pool, its type and version, the parties below and their signers, and each lane's
   remote token, remote pools, limit switch, capacity, rate and verifier lists. How full a rate-limit bucket is changes
   on every read and is never stored, and the dollar figure moves with the price and is never logged.
@@ -323,12 +332,27 @@ from chain once a day, and every result carries the date of its reading.
 - **The parties:** the pool's owner, the token's administrator in the registry, the rate-limit admin, the owner of a
   CCIP 2.0 pool's hooks contract, and the proxy admin when the pool is an EIP-1967 proxy. The registry's own owner is
   left out, because the token's issuer does not choose it.
+- **The parties on Solana:** the pool's owner and rate-limit admin from its State account, the token's administrator in
+  the router's registry, and the pool program's upgrade authority. The upgrade authority can replace the pool's code, so
+  it counts like a proxy admin and is shown as "upgrade authority". A program with no upgrade authority (frozen) has no
+  such party. Solana pools have no hooks contract. The SPL mint and freeze authorities are not parties. On EVM the
+  token's own minting rights are not a party either: the check is about who can change the bridge settings.
 - **How a party is read:** an address with no code is a wallet. A Safe counts its threshold, and is recognised only
   when its `masterCopy()` is one of the Safe singletons pinned from safe-global's deployments; a Safe with a module
   enabled is unidentified, because the module can act without the owners. An MCMS counts the fewest signers that
   satisfy its root group. An RBACTimelock takes the weakest of its proposers, bypassers and admins, each read the same
   way, to a depth of three. The zero address means the party is absent; the burn address means no key. Anything else
   is a contract ccip.dev cannot identify.
+- **How a party is read on Solana:** the all-zero key `11111111111111111111111111111111` means the party is absent. A key
+  on the ed25519 curve that has no account, or a plain System account, is a wallet. An SPL Token multisig counts its m
+  of n. A Squads v4 vault counts its multisig's threshold over the members allowed to vote. ccip.dev finds the multisig
+  in the vault's recent transactions and proves it by deriving the vault from it. A vault whose multisig is not found
+  is unidentified. So is a multisig with a config authority, because that key can change the members and threshold
+  alone. Chainlink's Solana timelock takes the weakest of its proposers, bypassers and admins (the config's owner and
+  the owners of the proposer and bypasser lists), to a depth of three, and its MCMS counts the fewest signers that
+  satisfy the root group. Only the timelock and MCMS instances pinned from mainnet on 2026-11-29 are recognised; a new
+  instance is unidentified until it is pinned, which is a method change. An account owned by any other program is
+  unidentified.
 - **Not readable** when no party is a single key but one is unidentified, the pool did not answer whether it is a proxy,
   or the pool is not one of the standard CCIP pool types. A non-standard pool may keep roles behind other functions,
   so it is never clear: it is flagged when a known party is a single key, and otherwise not readable.
@@ -339,6 +363,8 @@ from chain once a day, and every result carries the date of its reading.
 - **Most out per hour** is the outbound bucket's capacity plus one hour of refill at its rate: the most that can leave
   in an hour starting from a full bucket. It is shown in tokens, and in dollars where ccip.dev has a price for the
   token (priced when the files are published). A lane whose limit is off reads "No limit".
+- **On Solana** the limits come from the lane's chain-config account, in the token's Solana decimals, and a lane's
+  fast-transfer limit from its override account.
 - **Fast transfers:** on a CCIP 2.0 pool the flag reads the standard limit only. A fast-transfer limit that is switched
   off falls back to the standard limit, so it never reads "No limit". When the pool allows fast transfers and their
   limit is on, its own per-hour figure is shown beside the standard one, because a fast transfer draws only from it.
@@ -362,12 +388,23 @@ from chain once a day, and every result carries the date of its reading.
   OnRamp reads "CCIP 1.x lane (no verifier set)".
 - Names come from Chainlink's directory; an address it does not name shows as a custom verifier. The verifier line
   never raises a flag: every token uses the default verifier today, so a flag would land on all of them.
+- On Solana a lane without CCIP 2.0 settings reads "CCIP 1.x lane (no verifier set)". On a lane with them, the outbound
+  line reads not readable, because the lane's mandated and default verifiers are not read on Solana yet. The pool's
+  inbound list is shown when it has one.
 
 ### Not readable
 - **A check that cannot be read or classified shows "not readable", never "clear"**, with a one-line reason.
-- **By design, at launch:** every check on Solana, Aptos and Canton rows (ccip.dev reads EVM chains only so far), on
-  chains with no free endpoint or no directory entry, and the lane checks of USDC-style proxy pools. The single-key
-  check on a proxy pool still reads, because its `owner()` answers.
+- **By design:** every check on Aptos, Canton and the other non-EVM rows apart from Solana (ccip.dev does not read
+  these chains yet), on chains with no free endpoint or no directory entry, and the lane checks of USDC-style proxy
+  pools. The single-key check on a proxy pool still reads, because its `owner()` answers.
+- **On Solana,** when no party is a single key, single key reads not readable when a party is unidentified (see above)
+  or the pool's State account does not exist, when the pool program's Program or ProgramData account does not read (so
+  the upgrade authority is unknown), or when the pool's State or a chain config does not decode with the standard CCIP
+  layout. Those layouts are
+  the shared burn-mint and lock-release programs, the CCTP and Lombard programs, and an issuer's own program built on
+  them. A pool that does not decode is not a recognised pool type, so it is flagged when a known party is a single key
+  and otherwise not readable. Its lane checks are not readable either. A token whose registry entry or lookup table
+  does not decode keeps its last reading.
 - **The seven-day hold:** when a day's reading fails, every result keeps its last value and the date of that reading
   for up to seven days, so an RPC outage cannot hide a real flag. After seven days without a successful reading it
   shows "not readable".
@@ -409,6 +446,9 @@ from chain once a day, and every result carries the date of its reading.
   between two readings.
 - **Upgrade parties outside the EIP-1967 admin slot:** a pool upgradeable some other way is not detected as a proxy,
   so its upgrade party is not counted.
+- **Minting outside the bridge:** on Solana the mint authority is not a party. A burn-mint pool can share it with the
+  issuer through an SPL multisig, and the issuer's signers can then mint without the pool. The check does not count
+  that.
 - **Unrecognised multisigs and timelocks:** a Safe whose singleton is not pinned, and a timelock or multisig of a kind
   ccip.dev does not know, read as not readable, never as clear.
 - **What a party will do:** a check reads who can act and how many signers they need, not whether they would.
@@ -421,6 +461,12 @@ from chain once a day, and every result carries the date of its reading.
   timelock. Its verified source matches Safe 1.3.0 except that setting a guard requires the guard to declare ERC-165
   support, which cannot let fewer signers act. LINK's Ethereum admin now reads as a timelock whose weakest party needs 4
   signers, where method 1 read it as not readable.
+- 2026-11-30: method 3. Solana is read. Its parties are the pool owner, the rate-limit admin, the registry
+  administrator and the pool program's upgrade authority, counted like a proxy admin. The mint authority is not a party.
+  Recognised: wallets, SPL Token multisigs, Squads v4 vaults whose multisig has no config authority, and Chainlink's
+  Solana timelock and MCMS instances pinned from mainnet on 2026-11-29. Solana pool types: BurnMint, LockRelease, CCTP,
+  Lombard and an issuer's own program with the standard layout. Pool pointers compare addresses across chain families
+  by their bytes. EVM results are unchanged, and each Solana result's first reading is its baseline.
 
 ## Cross-check
 @CCIPMetrics posts its "#CCIP today" totals just after midnight UTC. Each post is dated the day it is posted and

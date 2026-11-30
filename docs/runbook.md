@@ -191,7 +191,7 @@ The hourly cron reads each CCIP token's pool settings once a day with `eth_call`
 
 ### Switches
 
-Both live under `[vars]` in `worker/wrangler.toml` and ship `"off"`; change one and push (the deploy applies it). Any other value counts as `off`.
+All three live under `[vars]` in `worker/wrangler.toml`; change one and push (the deploy applies it). Any other value counts as `off`.
 
 | `PASSPORT` | `PASSPORT_PUBLIC` | Reads and stores | Publishes and builds pages | Posts to Telegram |
 |---|---|---|---|---|
@@ -203,6 +203,16 @@ Both live under `[vars]` in `worker/wrangler.toml` and ship `"off"`; change one 
 
 `PASSPORT_PUBLIC` gates Passport posts only and is independent of `BROADCASTS`: other broadcasts are untouched in every row. The first run with `PASSPORT = "on"` clears the passport tables (the dry run's readings are discarded), sets `passport:since` in `meta` to that day and takes every reading as a baseline that posts nothing. Turning `on` off and on again later keeps the record and takes no new baseline.
 
+`PASSPORT_SOLANA` decides whether Solana is read. It takes effect only while `PASSPORT = "on"`; with `PASSPORT` off or dry it counts as `off`.
+
+| `PASSPORT_SOLANA` | Reads Solana | Solana in the public files, the change log and on Telegram |
+|---|---|---|
+| `off` | no | no: Solana rows read "not readable" (`non-evm-chain`) |
+| `dry` | yes, into the archive bucket only: the day's readings and Solana's chain state go to `passport-solana-dry/state/<day>.json`, and the day's evaluation with Solana to `passport-solana-dry/v1/` | no: the public files still show Solana rows as `non-evm-chain`, and nothing about Solana goes to the passport tables or the wire |
+| `on` | yes, stored like any chain | yes. The first reading of each Solana result is its baseline and posts nothing, and so are EVM lane results whose other side is a Solana row |
+
+In dry mode a Solana reading that fails never holds back the day's public evaluation, and `passport-incomplete` does not name Solana. Solana is read from `rpc."solana-mainnet"` in `config/endpoints.json` (accounts) and `solanaHistory` (the transaction history used to find a Squads vault's multisig). Found vault matches are cached in D1 `meta` under `passport:squads:<vault>` in both dry and on.
+
 ### Rollout (one time)
 
 1. Deploy with both switches `"off"` (the default).
@@ -211,6 +221,15 @@ Both live under `[vars]` in `worker/wrangler.toml` and ship `"off"`; change one 
 4. Set `PASSPORT = "on"`. The next run is the baseline, and the section goes public after its site build.
 5. Set `PASSPORT_PUBLIC = "drafts"` and keep it there until one confirmed change has been previewed in the owner's chat: one preview for the token, nothing from Passport on the channel or on X, and no change to other broadcasts.
 6. Set `PASSPORT_PUBLIC = "on"`.
+
+### Solana rollout (one time)
+
+1. With `PASSPORT = "on"`, set `PASSPORT_SOLANA = "dry"` and push.
+2. Leave it for at least two daily runs, and pass the gate under "Solana dry run".
+3. Draw a sample from the Solana dry run and run the Solana hand check (end of "Hand check"). Record the outcome in a GitHub issue titled `Passport Solana hand check <dry-run day>`.
+4. Set `PASSPORT_SOLANA = "on"` in a commit that names the issue. The next reading is Solana's baseline: Solana results appear on the pages and nothing about them posts. A token post record names the units it covers, so for Solana's first two days with `on` this returns no rows:
+   `pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "SELECT id, day, kind, state FROM passport_posts WHERE facts LIKE '%124615329519749607%'"`
+   A `summary` record names only its tokens, not their units. If one appears on those days (more than ten tokens with posts), check its tokens' Solana rows on their pages.
 
 ### Dry run
 
@@ -237,9 +256,39 @@ done
 - **Every pair flagged from one side only is listed, and each such row is confirmed to belong to its group.** The CCIP API's `groupId` is how the job decides two rows are the same token, and how it assigns them is not verified. A pool-pointer flag where one side points correctly (or has no lane, or could not be read) is what a row put in the wrong group looks like. `pnpm passport:sample` lists every such pair at the top of its output; for each, open both tokens on the explorer and confirm they are the same token from the same project. A row that is not belongs to another group: it is the CCIP API's grouping that is wrong, so the flag would be false; note it and stop the launch until it is handled.
 - **Note how many rows are "not readable" and why.** Count the single-key results by reason:
   `jq -s '[.[].tokens[].rows[].single_key | select(. != null and .value == "not readable") | .reason] | group_by(.) | map({reason: .[0], rows: length})' "$HOME"/passport-dry/passport/*.json`
-  Expected at launch: Solana, Aptos and Canton rows (`non-evm-chain`), chains with no endpoint or no directory entry (`no-endpoint`, `no-registry`), and the lane checks of USDC-style proxy pools (`proxy-pool`). Known cases:
+  Expected at launch: Solana, Aptos and Canton rows (`non-evm-chain`; once `PASSPORT_SOLANA = "on"`, Solana rows are read and only the other non-EVM rows stay `non-evm-chain`), chains with no endpoint or no directory entry (`no-endpoint`, `no-registry`), and the lane checks of USDC-style proxy pools (`proxy-pool`). Known cases:
   - **Chains in one list and not the other:** an endpoint comes from `config/endpoints.json` by chain name and a registry from `config/ccip-directory.json` by selector, and a chain needs both. On 2026-11-23 nine EVM chains had one and not the other: `mova-mainnet-2` and `nexon-mainnet-henesys` have a directory entry and no endpoint (`no-endpoint`); `ethereum-mainnet-blast-1`, `ethereum-mainnet-polygon-zkevm-1`, `fantom-mainnet`, `kusama-mainnet-moonriver`, `lisk-mainnet`, `tac-mainnet` and `tron-mainnet-evm` have an endpoint and no directory entry (`no-registry`). Their rows read "not readable" until both lists have them (see "Add a chain's endpoint").
   - **LINK on Ethereum:** its single-key check reads "not readable" (`party-unidentified`): the admin timelock has a proposer that is a Safe on the singleton `0x2ed1a552c03f843a2db7de10ad390d24bb66cee0`, which is not in safe-global's safe-deployments, so the Safe is not recognised. Recognising it means adding the singleton to `SAFE_SINGLETONS` in `packages/core/src/passport-principals.ts` after a review of its bytecode, which is a method change (see "Change the reading method").
+
+### Solana dry run
+
+With `PASSPORT_SOLANA = "dry"` the day's evaluation with Solana goes to `passport-solana-dry/v1/` (the same three kinds of file as `passport-dry/v1/`), and Solana's readings and chain state to `passport-solana-dry/state/<day>.json`. The state file is written at each Solana reading; the `v1` files at each day's evaluation.
+
+**Download them** (bash or zsh, from the repo root). The state file is the one for the day the `v1` files carry:
+
+```sh
+SOL="$HOME/passport-solana-dry"; mkdir -p "$SOL/passport"
+for f in passport.json passport-events.json; do
+  pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-solana-dry/v1/$f" --file "$SOL/$f" --remote
+done
+for h in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do
+  pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-solana-dry/v1/passport/$h.json" --file "$SOL/passport/$h.json" --remote
+done
+DAY=$(jq -r .day "$SOL/passport.json")
+pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-solana-dry/state/$DAY.json" --file "$SOL/state.json" --remote
+```
+
+**Gate.** Do not go on to the Solana hand check until all of these hold for two consecutive days:
+
+- **Solana was read on both days.** Solana's chain state is in the state file, not in `passport_chains`: `jq .chain "$SOL/state.json"` shows `okDay` equal to the day and `failures` 0. A failed day has `okDay` behind: read the Worker logs (`Passport reading of solana-mainnet failed`). The causes are a node that is not Solana mainnet (its genesis hash), a slot whose block is more than 3 hours old, a node that refuses Worker traffic, or the 5-minute chain limit. Replace the endpoint in `config/endpoints.json` and deploy.
+- **No `passport-calls:124615329519749607` alert every day for the same rows.** A row named each day has a registry entry or lookup table that does not decode.
+- **The public files still show Solana as `non-evm-chain`:**
+  `for h in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do curl -s "https://data.ccip.dev/v1/passport/$h.json"; done | jq -s '[.[].tokens[].rows[] | select(.chain == "124615329519749607") | .unreadable] | group_by(.) | map({unreadable: .[0], rows: length})'`
+  Every Solana row should read `non-evm-chain`.
+- **Note how many Solana rows are "not readable" and why:**
+  `jq -s '[.[].tokens[].rows[] | select(.chain == "124615329519749607") | .single_key | select(. != null and .value == "not readable") | .reason] | group_by(.) | map({reason: .[0], rows: length})' "$SOL"/passport/*.json`
+  Expected: `party-unidentified` for owners of a kind the reader does not know (a program-owned account, a Squads multisig with a config authority, a Squads vault whose multisig was not found, a Chainlink timelock or MCM instance not pinned), `pool-type-not-recognised` for an issuer's program whose State or chain configs do not decode with the standard layout, and `proxy-status-unknown` when a pool program's Program or ProgramData account does not read. Look at each: a row that should read is a decoder or classifier gap to fix before `on` (a method change).
+- **Pairs flagged from one side only** are listed at the top of the sample, as for the EVM gate. A pair between a Solana row and an EVM row compares addresses across families by their bytes: an EVM pool holds a Solana address as a 32-byte word, and a Solana pool holds an EVM address as 20 bytes or a left-padded word.
 
 ### Hand check
 
@@ -256,12 +305,23 @@ The hand check is the gate to `PASSPORT = "on"` (the first Success Criterion). I
 3. **One wrong reading stops the launch** until it is explained. Find the cause (a decoder, the classifier, an endpoint, the group); if the fix changes how readings are classified it is a method change. Then run the dry run again for the days the fix needs and draw a new sample.
 4. **Record the outcome:** open a GitHub issue titled `Passport hand check <dry-run day>` with the seed, the filled-in `hand-check.md` and the verdict ("no wrong reading", or each wrong reading and its explanation), and close it when the verdict is "no wrong reading". The commit that sets `PASSPORT = "on"` names the issue.
 
+**Solana hand check.** The gate to `PASSPORT_SOLANA = "on"`. Steps 3 and 4 above apply as written, with the issue titled `Passport Solana hand check <dry-run day>` and named by the commit that sets `PASSPORT_SOLANA = "on"`.
+
+1. **Draw the sample:** `pnpm passport:sample "$HOME/passport-solana-dry" --state "$HOME/passport-solana-dry/state.json" --seed <n> > "$HOME/passport-solana-dry/hand-check.md"`. The shards carry no pool program, so the script takes it from the state file, and stops if a read Solana row has none there (a state file of another day). Beyond the EVM coverage, the sample holds a token for every Solana pool type and every party kind on a Solana row. Solana addresses link to Solscan (`https://solscan.io/account/<address>`). Each Solana row lists the accounts to open: the registry entry, the State, one chain config per lane, the Program and its ProgramData. The script derives each the way the reader does.
+2. **Check every Solana row on Solscan.** Open each listed account. Solscan decodes an Anchor account's fields when the program publishes its IDL; otherwise compare the raw data with the layouts in `docs/research/2026-11-29-solana-ccip-pool-read-surface.md` (sections 2 to 4 and 6):
+   - **Registry entry:** its `administrator` is the registryAdministrator party. Its `lookup_table` names an address lookup table whose entry 2 is the Program and entry 3 the State in the list. A registry entry with no lookup table means no pool is set.
+   - **State:** `mint` is the token, `owner` is the poolOwner party and `rate_limit_admin` the rateLimitAdmin party. The pool type follows from the Program: `41FGToCm…` BurnMint, `8eqh8wpp…` LockRelease, `CCiTPESG…` CCTP, `Lomb8TTC…` Lombard, any other program OwnProgram. For an OwnProgram row, also confirm on the token's EVM row that `getRemotePools(124615329519749607)` includes the State address. Its bytes32 is the State's 32 bytes.
+   - **Each lane's chain config:** remote token and remote pool addresses (an EVM token is a 32-byte left-padded word, an EVM pool 20 raw bytes), and the outbound and inbound limits: enabled, capacity and rate, in the mint's decimals. The per-hour figure is capacity + rate × 3600. A lane the sample lists exists as an account; a chain config that does not exist is no lane.
+   - **Program and ProgramData:** the Program page shows its upgrade authority. That is the proxyAdmin party, labelled "upgrade authority" on Solana rows. A program with no upgrade authority (frozen) has that party absent.
+   - **Every party** with its kind and signer count. A wallet is an ordinary key (System-owned or not yet created) and one signer. An SPL multisig is a 355-byte account owned by the Token or Token-2022 program and counts m of n. A Squads vault is an off-curve System account; open a recent transaction of the vault to find its Squads multisig. The count is the threshold of members with the Vote permission, and its config authority must be `11111111111111111111111111111111`. A Chainlink timelock is a timelock signer of one of the instances pinned in `packages/core/src/passport-principals-solana.ts`. It takes the weakest of the proposers and bypassers in its access lists and the admins (the config owner and the owners of those lists). An MCM counts the fewest signers its root group needs. The mint and freeze authorities are not parties: ignore them.
+   - **The three results** follow from what you read, by the rules in `docs/methodology.md`.
+
 ### Alerts
 
 | Signature | What it means and what to do |
 |---|---|
-| `passport-chain:<selector>` | The chain's reading failed for three or more days in a row (each day gets two tries). Its rows keep their last results for seven days, then read "not readable" (`reading-too-old`). Read the error in the alert: an endpoint that stopped answering, an `eth_chainId` that differs from the `chains` row, a block lower than the last one accepted, or a stale block. Replace the endpoint in `config/endpoints.json` (or wait for the `endpoints` pull request) and deploy. |
-| `passport-calls:<selector>` | Some rows' calls failed on their own; those rows kept their stored reading, and the alert names each with its first failure. Once is usually a flaky endpoint. The same row every day is a pool variant the reader does not know: record it with `pnpm passport:record <chain> <token> <name>` and look at what it answers. |
+| `passport-chain:<selector>` | The chain's reading failed for three or more days in a row (each day gets two tries). Its rows keep their last results for seven days, then read "not readable" (`reading-too-old`). Read the error in the alert: an endpoint that stopped answering, an `eth_chainId` that differs from the `chains` row, a block lower than the last one accepted, or a stale block. Replace the endpoint in `config/endpoints.json` (or wait for the `endpoints` pull request) and deploy. **Solana** (`passport-chain:124615329519749607`, also in dry mode, where the state file holds the failure count): a node whose genesis hash is not Solana mainnet's, a slot whose block is more than 3 hours old, an account endpoint (`rpc."solana-mainnet"`) or history endpoint (`solanaHistory`) that stopped answering or refuses Worker traffic, or the 5-minute chain limit. An error from the history endpoint while looking for a Squads vault's multisig fails the whole Solana reading. |
+| `passport-calls:<selector>` | Some rows' calls failed on their own; those rows kept their stored reading, and the alert names each with its first failure. Once is usually a flaky endpoint. The same row every day is a pool variant the reader does not know: record it with `pnpm passport:record <chain> <token> <name>` and look at what it answers. On Solana a row is unread when its mint is not a 32-byte key, its registry entry does not decode, or its lookup table is missing or does not decode. |
 | `passport-lanes` | The CCIP lanes endpoint (`api.ccip.chain.link/v2/lanes`) failed. The job read with the last stored lane list, or, with none stored, read no chain that run. Once is an API blip. If it lasts into 22:00 UTC the day closes with the chains unread and a `passport-incomplete` alert follows. |
 | `passport-incomplete` | At 22:00 UTC the day was evaluated with the named chains still unread. Usually one slow chain (Ethereum first) or many retries. Results of the unread chains keep their last reading. Repeated, find the slow endpoint and replace it. In the dry run this fails the gate. |
 | `passport-pending` | The named results changed and went pending; each posts after the next successful reading agrees (on a later day, within seven days). Only results whose confirmation posts (a flag raised or cleared) are named; one going from "not readable" to clear confirms silently. This is the day to check them: read each on the explorer before the next day's reading (from 01:00 UTC). If one is a wrong reading, add a correction (below) before then. |
@@ -271,6 +331,11 @@ The hand check is the gate to `PASSPORT = "on"` (the first Success Criterion). I
 | `site-dispatch` | The site build after a Passport publish could not be started (see "Incidents and alerts"). The scheduled builds pick the files up. |
 
 Passport posts use the broadcast dedup key `broadcast:passport:<record id>` in `meta`.
+
+Solana results that read "not readable" raise no alert of their own; look for them in the pages or the dry run's files:
+
+- **A Squads vault reads `party-unidentified`** when its multisig was not found in the vault's five newest transactions (an idle vault, or one whose recent transactions do not touch the multisig), or when the multisig has a config authority, which can change its members alone. A found match stays cached in `meta` (`passport:squads:<vault>`) and is proven again by derivation at every reading. A vault never found reads unidentified until a later reading finds it.
+- **A new Chainlink timelock or MCM instance reads `party-unidentified`.** The Solana reader recognises only the instance ids pinned in `TIMELOCK_IDS` and `MCM_IDS` in `packages/core/src/passport-principals-solana.ts`. Adding one is a method change (see "Change the reading method"). Find the id with `getProgramAccounts` on the timelock (`DoajfR5t…`) or MCM (`5vNJx78m…`) program, filtered by its Config or MultisigConfig discriminator.
 
 ### Statements and corrections
 
@@ -300,6 +365,8 @@ Any change to how a reading is classified (a decoder, `SAFE_SINGLETONS`, the cla
 A result that differs only because of the new method is logged as "re-classified" and posts nothing; a real change on the same day still posts. Without the version bump the changed results would count as real changes and post, and the golden tests fail.
 
 Adding a Safe singleton to `SAFE_SINGLETONS` also needs a review of the singleton's bytecode against a known Safe release first.
+
+On Solana the same holds for the Solana decoders (`packages/core/src/solana-accounts.ts`), the classifier in `packages/core/src/passport-principals-solana.ts` and the Chainlink timelock and MCM ids pinned there (`TIMELOCK_IDS`, `MCM_IDS`). Before pinning an id, check that its config account is owned by the Chainlink timelock or MCM program and decodes.
 
 ### Withdraw the section
 
