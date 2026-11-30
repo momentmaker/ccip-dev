@@ -3,7 +3,7 @@ import { readCalls, readCode, readStorageRoot, type CallResult, type PinnedChain
 import type { HttpDeps } from './http';
 
 /** Stamps every stored reading and result (KTD13); raise it whenever a rule here or in the checklist evaluation changes. */
-export const METHOD_VERSION = 3;
+export const METHOD_VERSION = 4;
 
 export type SafeRelease = '1.3.0' | '1.3.0 L2' | '1.4.1' | '1.4.1 L2' | '1.5.0' | '1.5.0 L2';
 
@@ -136,7 +136,94 @@ export interface ReviewedModule {
 /** Pins by chain id, then by lowercase module address. */
 export type ReviewedModules = Readonly<Record<number, Readonly<Record<string, ReviewedModule>>>>;
 
-export const REVIEWED_MODULES: ReviewedModules = {};
+const ZODIAC_ROLES_V2_MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+
+export const REVIEWED_MODULES: ReviewedModules = {
+  1: {
+    /**
+     * Magpie's Zodiac Roles v2 module on its 3-of-7 Safe 0xf433…1866, reviewed 2026-11-30 with
+     * `pnpm passport:review-module` (82 logs replayed). Its two roles may call pause() on 15 Magpie contracts,
+     * 0x1fed6955 (registerPool(address,uint256,string,string)) on 0x6e79…3652 and 0x1173f410 on 0x3a51…2bdf, with no
+     * delegatecall, allowance, condition or unwrap adapter. No target answers typeAndVersion(), and none is the Safe or
+     * the module; the module's owner, avatar and target are the Safe, so changing a permission takes 3 of 7.
+     */
+    '0xed5bd8416d59b05dd643f334dc9c858abe67b973': {
+      mastercopy: ZODIAC_ROLES_V2_MASTERCOPY,
+      storageRoot: '0x91767949deb4a9bfca72ef2ec0cebfdefb8c10c4a2e818e1500b878e662deed2',
+      reviewBlock: 26528637,
+      reviewDate: '2026-11-30',
+      targets: [
+        '0x16296859c15289731521f199f0a5f762df6347d0',
+        '0x24db6717db1c75b9db6ea47164d8730b63875db7',
+        '0x2d1e53de383a4cbdd6a676a6324f4f9954231b17',
+        '0x3a51cc8fc92cd5ba1d6920a9ee4cf07a77032bdf',
+        '0x3ab9aef996d922552402e6ac12c486da37bfc802',
+        '0x59514391133821b9d5cab6b91c3a9bc02038fb55',
+        '0x6e799758cee75dae3d84e09d40dc416ecf713652',
+        '0x70ecb6fedd7b9cbba3fa906268781ed11200e59c',
+        '0x98083e22d12497c1516d3c49e7cc6cd2cd9dcba4',
+        '0x9f4f69ddd56bbcae6f164acce3a99afef840b79f',
+        '0xa346bd80943aa3042e6709d80ce9c3b8fbeac4ab',
+        '0xbdf245957992bfbc62b07e344128a1eec7b7ee3f',
+        '0xdf8f9a7f1f8eb645dc3c95354d2c909c2fdaf0e3',
+        '0xe20b1678ae31e02a1b16693852328c77a4913b72',
+        '0xe813ffa7932f2d182f0ae89254acfd0baa6e2df3',
+        '0xed260d11b1504d8352a6066c5f2f220907d825f7',
+      ],
+    },
+  },
+  146: {
+    /**
+     * Magpie's Zodiac Roles v2 module on Sonic for the same Safe, reviewed 2026-11-30 (42 logs replayed; Sonic has no
+     * debug_traceCall, so role use was simulated on the Ethereum module, a clone of the same mastercopy). Its roles may
+     * call pause() on 3 Magpie contracts, registerPool on 0xf961…14ec and 0x1173f410 on 0xd067…45fa, with no
+     * delegatecall, allowance, condition or unwrap adapter. No target answers typeAndVersion(), and none is the Safe or
+     * the module; the module's owner, avatar and target are the Safe.
+     */
+    '0x3cff3c3bf6afd4ccfc7fb52cde435b9a330c8218': {
+      mastercopy: ZODIAC_ROLES_V2_MASTERCOPY,
+      storageRoot: '0xbaf1122754e96bd2b7bdc9e3289555f1791223caec4b40494bde8672f010b626',
+      reviewBlock: 83330525,
+      reviewDate: '2026-11-30',
+      targets: [
+        '0x664cc2bcae1e057eb1ec379598c5b743ad9db6e7',
+        '0x8ae8d80e55a13ffc3d84bc293ab31cf2b7a5af0d',
+        '0xd06716e1ff2e492cc5034c2e81805562dd3b45fa',
+        '0xf9619e8b01acc23fac7ee0aeb1258433b85814ec',
+      ],
+    },
+  },
+  42161: {
+    /**
+     * Magpie's Zodiac Roles v2 module on Arbitrum for the same Safe, reviewed 2026-11-30 (81 logs replayed). Its roles
+     * may call pause() on 11 Magpie contracts, registerPool on 0x6db9…3f81 and 0x1173f410 on 0x96db…96e8, with no
+     * delegatecall, allowance or condition. A pause() allowed on 0x16cf…5001 is inactive because that target is not scoped,
+     * so it cannot be called. Its one unwrap adapter, 0x93b7…27c0, is Zodiac's published
+     * MultiSendUnwrapper for safe-global's MultiSend contracts, so a batch is checked call by call. No target answers
+     * typeAndVersion(), and none is the Safe or the module; the module's owner, avatar and target are the Safe.
+     */
+    '0x727c08faa0f2ba196604c8ad02d3b0519e021860': {
+      mastercopy: ZODIAC_ROLES_V2_MASTERCOPY,
+      storageRoot: '0xd96e7f5a86be2bddcc5c324d648ceb272cdce2f356a3018061cd3de5938427f5',
+      reviewBlock: 528866903,
+      reviewDate: '2026-11-30',
+      targets: [
+        '0x0776c06907ce6ff3d9dbf84ba9b3422d7225942d',
+        '0x08d639e1e3989de87324090c2efdd4049cbc92f2',
+        '0x2172fad929e857ddfd7ddc31e24904438434cb0b',
+        '0x3cbfc97f87f534b42bb58276b7b5dcad29e57eac',
+        '0x4452dcad2506620d9d9ed68e247132ca6f3cf2ab',
+        '0x536599497ce6a35fc65c7503232fec71a84786b9',
+        '0x664cc2bcae1e057eb1ec379598c5b743ad9db6e7',
+        '0x6db96bbeb081d2a85e0954c252f2c1dc108b3f81',
+        '0x8ce523cf1120d9b7703806c745b69663a2847504',
+        '0x96db7174d7039948227955ef3a6103ec47f196e8',
+        '0x9e7f8e1985b2fae1a25424aad9e3ed10c8df8fca',
+        '0xbaa75f25f18699b5593b4626115328ceefbb8bbe',
+      ],
+    },
+  },
+};
 
 export interface ClassifyOptions {
   reviewedModules?: ReviewedModules;

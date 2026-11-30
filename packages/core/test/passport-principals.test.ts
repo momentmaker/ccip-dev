@@ -7,6 +7,7 @@ import { classifyParties, METHOD_VERSION, SAFE_SINGLETONS, type ClassifyOptions,
 import { classifySolanaParties } from '../src/passport-principals-solana';
 import { evmCallKey, fakeEvmChain, fakeFetch, jsonResponse, type FakeEvmChain, type FakeEvmChainOptions, type FakeRoute, type RecordedCall } from '../src/testing';
 import ethereum from './fixtures/passport/principals/ethereum.json';
+import magpie from './fixtures/passport/principals/magpie.json';
 import zksync from './fixtures/passport/principals/zksync.json';
 import solana from './fixtures/passport/principals/solana.json';
 
@@ -64,12 +65,22 @@ interface Recording {
   timestamp: number;
   code: Record<string, string>;
   calls: Record<string, string>;
+  storageRoots?: Record<string, string>;
 }
 
 const recordedCalls = (recording: Recording) => recording.calls as Record<string, RecordedCall>;
+const recordedParties = (recording: Recording) => Object.keys(recording.code).filter((address) => !(address in (recording.storageRoots ?? {})));
 
 function fakeFrom(recording: Recording, over: Partial<FakeEvmChainOptions> = {}): FakeEvmChain {
-  return fakeEvmChain({ chainId: recording.chainId, latest: recording.block + 12, timestamp: recording.timestamp, calls: recordedCalls(recording), code: recording.code, ...over });
+  return fakeEvmChain({
+    chainId: recording.chainId,
+    latest: recording.block + 12,
+    timestamp: recording.timestamp,
+    calls: recordedCalls(recording),
+    code: recording.code,
+    storageRoots: recording.storageRoots,
+    ...over,
+  });
 }
 
 const depsFor = (fake: FakeEvmChain, recording: Recording): HttpDeps => ({ fetch: fakeFetch(fake), sleep: async () => {}, clock: () => (recording.timestamp + 60) * 1000 });
@@ -251,8 +262,12 @@ describe('classifyParties: Safes', () => {
     expect(await classifyOne(ethereum, party, over)).toEqual({ kind: 'safe', signers: 1, safe: { singleton: SAFE_130, release: '1.3.0', threshold: 1, owners: 3 } });
   });
 
-  it('leaves a Safe with an enabled module unidentified', async () => {
-    expect(await classifyOne(ethereum, LIVE.safeWithModule)).toMatchObject({ kind: 'unidentified', signers: null, reason: expect.stringContaining('0xed5bd8416d59b05dd643f334dc9c858abe67b973') });
+  it("counts Magpie's recorded Safe as 3 of 7 through its pinned Roles module, naming the module", async () => {
+    expect(await classifyOne(magpie, LIVE.safeWithModule)).toEqual({
+      kind: 'safe',
+      signers: 3,
+      safe: { singleton: SAFE_130_L2, release: '1.3.0 L2', threshold: 3, owners: 7, modules: ['0xed5bd8416d59b05dd643f334dc9c858abe67b973'] },
+    });
   });
 
   it('leaves a contract that answers getOwners and getThreshold unidentified when its masterCopy is not pinned', async () => {
@@ -517,9 +532,8 @@ async function classifySolanaRecording(): Promise<Map<string, PartyClassificatio
 describe('golden results', () => {
   it('match every fixture under the current method version', async () => {
     const results: Record<string, PartyClassification> = {};
-    for (const [name, recording] of [['ethereum', ethereum], ['zksync', zksync]] as const) {
-      const parties = Object.keys(recording.code);
-      for (const [address, classification] of await classify(recording, parties)) results[`${name}/${address}`] = classification;
+    for (const [name, recording] of [['ethereum', ethereum], ['magpie', magpie], ['zksync', zksync]] as const) {
+      for (const [address, classification] of await classify(recording, recordedParties(recording))) results[`${name}/${address}`] = classification;
     }
     for (const [name, { party, over }] of Object.entries(HAND_CASES)) results[`hand/${name}`] = await classifyOne(ethereum, party, over);
     for (const [address, classification] of await classifySolanaRecording()) results[`solana/${address}`] = classification;

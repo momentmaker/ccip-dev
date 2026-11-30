@@ -1,4 +1,4 @@
-import { addDays, base58Decode, normalizeRegistryToken, passportNotesHash, type NetworkInfo, type PassportCorrection, type PassportNotes, type PassportStatement, type ReviewedModules } from '@ccip-dev/core';
+import { addDays, base58Decode, METHOD_VERSION, normalizeRegistryToken, passportNotesHash, type NetworkInfo, type PassportCorrection, type PassportNotes, type PassportStatement, type ReviewedModules } from '@ccip-dev/core';
 import type { PassportShardFile } from '@ccip-dev/core/public-passport';
 import {
   evmCallKey, fakeEvmChain, fakeFetch, fakeSolanaNode, jsonResponse, solanaFixtureAccounts, type EvmHiccup, type FakeRoute, type RecordedCall, type RecordedSolanaAccount, type SolanaPoolFixture,
@@ -367,13 +367,14 @@ describe('runPassport reviewed Safe modules', () => {
   const PINS: ReviewedModules = { 1: { [MODULE]: { mastercopy: MASTERCOPY, storageRoot: PINNED_ROOT, reviewBlock: BLOCK - 100, reviewDate: D1, targets: [] } } };
   const GET_MODULES = `0xcc2f8452${word('0x1')}${word('0xa')}`;
   const modulesAnswer = `0x${word('0x40')}${word('0x1')}${word('0x1')}${word(MODULE)}` as RecordedCall;
-  const changedModuleDay = (day: string, hour: number) => run(at(day, hour), () => [ETH_LANES, chainRoute({
+  const moduleDay = (day: string, hour: number, reviewedModules: ReviewedModules, root = READ_ROOT) => run(at(day, hour), () => [ETH_LANES, chainRoute({
     chain: ETHEREUM,
     calls: { ...burnMintCalls(SAFE), [evmCallKey(SAFE, GET_MODULES)]: modulesAnswer },
     storage: BURN_MINT.storage,
     code: { [MODULE]: `0x363d3d373d3d3d363d73${MASTERCOPY.slice(2)}5af43d82803e903d91602b57fd5bf3` },
-    storageRoots: { [MODULE]: READ_ROOT },
-  }, day)], ON, { reviewedModules: PINS });
+    storageRoots: { [MODULE]: root },
+  }, day)], ON, { reviewedModules });
+  const changedModuleDay = (day: string, hour: number) => moduleDay(day, hour, PINS);
   const moduleAlerts = (alerts: Harness['alerts']) => alerts.filter((a) => a.signature.startsWith('passport-module-changed'));
 
   it('AE2: alerts once, naming the chain, the module and both roots, when a reviewed module\'s root has changed', async () => {
@@ -394,6 +395,24 @@ describe('runPassport reviewed Safe modules', () => {
     const { alerts } = await changedModuleDay(D1, 2);
     // #then
     expect(moduleAlerts(alerts)).toEqual([]);
+  });
+
+  it('AE5: a single key stored "not readable" under the previous method that reads clear once its module is pinned is re-classified and posts nothing', async () => {
+    // #given two days read with no module pinned, stored under the previous method
+    await seedBurnMint();
+    await moduleDay(D1, 1, {});
+    await moduleDay(D2, 1, {});
+    await env.DB.prepare(`UPDATE passport_units SET wire = json_set(wire, '$.method', ?) WHERE unit = ?`).bind(METHOD_VERSION - 1, SINGLE_KEY).run();
+    const before = JSON.parse((await units()).find((u) => u.unit === SINGLE_KEY)!.result).value;
+    // #when the module is pinned with the root it still has
+    await moduleDay(D3, 1, PINS, PINNED_ROOT);
+    // #then
+    const logged = (await changes()).filter((c) => c.kind === 're-classified').map((c) => JSON.parse(c.detail) as { unit: string; from: string; to: string });
+    expect({ before, logged: logged.filter((d) => d.unit === SINGLE_KEY), posts: await posts() }).toEqual({
+      before: 'not readable',
+      logged: [expect.objectContaining({ unit: SINGLE_KEY, from: 'not readable', to: 'clear' })],
+      posts: [],
+    });
   });
 });
 

@@ -339,8 +339,11 @@ from chain once a day, and every result carries the date of its reading.
   token's own minting rights are not a party either: the check is about who can change the bridge settings.
 - **How a party is read:** an address with no code is a wallet. A Safe counts its threshold, and is recognised only
   when its `masterCopy()` is one of the Safe singletons pinned from safe-global's deployments; a Safe with a module
-  enabled is unidentified, because the module can act without the owners. An MCMS counts the fewest signers that
-  satisfy its root group. An RBACTimelock takes the weakest of its proposers, bypassers and admins, each read the same
+  enabled is unidentified, because the module can act without the owners. The exception is a module reviewed by hand
+  and pinned with its code and storage root: while every enabled module is pinned and its storage root at the reading's
+  block is still the reviewed one, the Safe counts its threshold. A row still reads the Safe as unidentified when the
+  module may call any of that row's contracts or parties, and so does a timelock that has the Safe as a member. An MCMS
+  counts the fewest signers that satisfy its root group. An RBACTimelock takes the weakest of its proposers, bypassers and admins, each read the same
   way, to a depth of three. The zero address means the party is absent; the burn address means no key. Anything else
   is a contract ccip.dev cannot identify.
 - **How a party is read on Solana:** the all-zero key `11111111111111111111111111111111` means the party is absent. A key
@@ -470,6 +473,15 @@ from chain once a day, and every result carries the date of its reading.
   because its m of n binds only SPL Token instructions. Solana pool types: BurnMint, LockRelease, CCTP,
   Lombard and an issuer's own program with the standard layout. Pool pointers compare addresses across chain families
   by their bytes. EVM results are unchanged, and each Solana result's first reading is its baseline.
+- 2026-11-30: method 4. A Safe module reviewed by hand is pinned with its code and storage root, and a Safe whose every
+  module is pinned and unchanged counts its threshold. Pinned: Magpie's three Zodiac Roles v2 modules on its 3-of-7 Safe
+  `0xf433c2a2d6facecdd9edd7b8ce9ceaab96f41866`, all reviewed on 2026-11-30: Ethereum
+  `0xed5bd8416d59b05dd643f334dc9c858abe67b973`, Arbitrum `0x727c08faa0f2ba196604c8ad02d3b0519e021860` and Sonic
+  `0x3cff3c3bf6afd4ccfc7fb52cde435b9a330c8218`. Their roles may call `pause()` on Magpie contracts,
+  `registerPool(address,uint256,string,string)` on one Magpie contract and one unnamed function (`0x1173f410`) on
+  another, with no delegatecall. No target is a CCIP contract, the Safe or the module, and changing a permission takes 3
+  of the Safe's 7 owners. The same Safe's BSC module is not reviewed, because Etherscan's free API does not cover BSC,
+  so its BSC rows still read not readable.
 
 ## Cross-check
 @CCIPMetrics posts its "#CCIP today" totals just after midnight UTC. Each post is dated the day it is posted and
