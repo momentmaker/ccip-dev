@@ -22,6 +22,7 @@ export * from './base58';
 export * from './borsh';
 export * from './solana-pda';
 export * from './solana-rpc';
+export * from './solana-accounts';
 export * from './reserve';
 export * from './reserve-stats';
 export * from './staking';

@@ -40,6 +40,15 @@ describe('BorshCursor', () => {
     expect(fields).toEqual([null, 300]);
   });
 
+  it('skips bytes it does not need and reads on after them', () => {
+    // #given two bytes to pass over, then a u8 7
+    const cursor = new BorshCursor(Uint8Array.from([0xff, 0xff, 7]));
+    // #when the two bytes are skipped
+    cursor.skip(2);
+    // #then the next read is the u8
+    expect(cursor.u8()).toBe(7);
+  });
+
   it('rejects a bool byte other than 0 or 1, as a misread layout gives', () => {
     expect(() => new BorshCursor(Uint8Array.from([2])).bool()).toThrow('not 0 or 1');
   });

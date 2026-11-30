@@ -1,0 +1,60 @@
+{
+  "recorded": "accounts from https://api.mainnet-beta.solana.com on 2026-11-30, all from one getMultipleAccounts at slot 475594797; lanes are the chain configs that exist among the selectors of https://api.ccip.chain.link/v2/chains?environment=mainnet; ProgramData cut to its 45-byte header",
+  "mint": "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+  "slot": 475594797,
+  "poolProgram": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+  "registry": {
+    "address": "Gm3EKBKnMy3B66haWpx9NfiKxUo9eb2vhTJ23XeMQV1V",
+    "owner": "Ccip842gzYHhvdDkSyi2YVCoAWPbYJoApMFzSxQroE9C",
+    "data": "RlzPyEwROXIC6rjArgURWACQPO3/FCieVBlI0ChXBc5le3xg3GY+6T4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADbOQz6oF8e18BMFvHZxxHA2PSrIpc0ptxv40O2yLRKWAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAFDUlC14STn4XZIgvTCI8VnN55JwY38ECyqv1LWYU5AwA="
+  },
+  "lookupTable": {
+    "address": "4gwSFoTvyVZdXtGUm7ktyJDzpgo49nNtZ3vojR6vEe53",
+    "owner": "AddressLookupTab1e1111111111111111111111111",
+    "data": "AQAAAP//////////pztGFAAAAAAAAfgmWYNptJ/byRBdcucAKggOhz4pCUxNKgBfqAADTp1hAAA2zkM+qBfHtfATBbx2ccRwNj0qyKXNKbcb+NDtsi0SluonYWTdeaRB3sO0QOmllmYqeXwMi+/pslpw5ROQNJKELKMxKtNBqkh6ucX3MNfuRmTSbgpFNOanzpAEazpMJN7sN072H5+QhYwZn/jyTGHDGaCNR2NKWLgCGWtHPfkedQuszwkwdMutAxa6ljGb2KmenxU8dAxSVUUC4MESq5eTl5biP2ZD3jBNp/0ZgIgv7KLsmn9iyK2Gj0Bp1p5zR90G3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQUNSULXhJOfhdkiC9MIjxWc3nknBjfwQLKq/UtZhTkDdG8R+2jTsn+tPgwHxZeg7Tt8iaE8x29plA8FGk1hZOnvKB/k7s7IcGly7q5juvJddXOQgsnoqsg4QvyMs1r6MA=="
+  },
+  "state": {
+    "address": "Gu68eAsbqHG8Jx6yLPWu3JDZEdCUzTFnrTCeRQKEy1br",
+    "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+    "data": "2JJrXmhLtrEBBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkFDUlC14STn4XZIgvTCI8VnN55JwY38ECyqv1LWYU5AwmXluI/ZkPeME2n/RmAiC/souyaf2LIrYaPQGnWnnNH3QuszwkwdMutAxa6ljGb2KmenxU8dAxSVUUC4MESq5eT6rjArgURWACQPO3/FCieVBlI0ChXBc5le3xg3GY+6T4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOq4wK4FEVgAkDzt/xQonlQZSNAoVwXOZXt8YNxmPuk+7ygf5O7OyHBpcu6uY7ryXXVzkILJ6KrIOEL8jLNa+jCslyl34bq1//bGhikfmU/1LzSr7RvH34j3b0P5JlksjwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABliT7ZWrhugwWyiYp2G+HCHNv7C39ebv1T6DsoMrGlA="
+  },
+  "program": {
+    "address": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "data": "AgAAADmCQIoPakydo8epE/vlATeyH3VF2cs/k72IMoMXMJdL"
+  },
+  "programData": {
+    "address": "4sVSCJqG9ZKEvnpN38qTzb7Kc8QdHakBgB87HN3FYRaz",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "data": "AwAAACwNDRwAAAAAAeq4wK4FEVgAkDzt/xQonlQZSNAoVwXOZXt8YNxmPuk+"
+  },
+  "lanes": {
+    "5009297550715157269": {
+      "chainConfig": {
+        "address": "AyQv5M6bLzThx4oCM2tTahGJGzcACAKj2ZDN8ZBXMHsR",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAABt0ksO9I6SttEhxDkJ1/xSlKIkyIAAAAAAAAAAAAAAAAAAAAFFJEHca+cplavhA3/g+gmTs+YbKEgBgAsYJLQAAFh0MawAAAAABACA9iHktAAAA/k87AwAAAAAsIJUFLQAAfuELawAAAAABACA9iHktAAAA/k87AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "1673871237479749969": {
+      "chainConfig": {
+        "address": "3w3kQ2mfWKnhPKBmbpfhZCMA6uMizkGmaKbZWrqohjmQ",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAAFVGUufxD7iqPhIiYhPGgm+YsJzwIAAAAAAAAAAAAAAAAAAAAHEFK65xwlx443/RLl/xEBpx2QGPEhn2M8B4LQAAaCCwaAAAAAABACA9iHktAAAA/k87AwAAAHg8Yqx3LQAAF8ivaAAAAAABACA9iHktAAAA/k87AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "15971525489660198786": {
+      "chainConfig": {
+        "address": "KYjZaULAEBX4qTQi4TugAPaZNNbsqMSMxkyrBxbMPr4",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAALoUi69gzMTX2GrtT8/wTVsyZcrUIAAAAAAAAAAAAAAAAAAAAIj7FQvcU6Zf6U3qDJugptr4xuGWEh4UyRB0LQAAg97jagAAAAABACA9iHktAAAA/k87AwAAAOu1pSZvLQAAj/vkagAAAAABACA9iHktAAAA/k87AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    }
+  }
+}

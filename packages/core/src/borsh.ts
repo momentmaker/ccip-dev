@@ -21,6 +21,10 @@ export class BorshCursor {
     return start;
   }
 
+  skip(length: number): void {
+    this.take(length);
+  }
+
   u8(): number {
     return this.view.getUint8(this.take(1));
   }
