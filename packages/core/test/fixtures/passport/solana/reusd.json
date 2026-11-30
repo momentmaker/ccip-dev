@@ -1,0 +1,114 @@
+{
+  "recorded": "accounts from https://api.mainnet-beta.solana.com on 2026-11-30, all from one getMultipleAccounts at slot 475594885; lanes are the chain configs that exist among the selectors of https://api.ccip.chain.link/v2/chains?environment=mainnet; ProgramData cut to its 45-byte header",
+  "mint": "2uxaYT1fVrp6Fg2BrxQcyKSW91hefM6dG9krpbeDiirT",
+  "slot": 475594885,
+  "poolProgram": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+  "registry": {
+    "address": "FwynJi2mPBvaSyhYw7jMCVGTjnyHRFRx2kQXXpW6Mwns",
+    "owner": "Ccip842gzYHhvdDkSyi2YVCoAWPbYJoApMFzSxQroE9C",
+    "data": "RlzPyEwROXICdUpS3uyJCk4XlcdoxgBTirZA9yvrJ6fxvuFogc2kDx0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACgPkeQoa7QC5uPdEr8c9882bTi5Hq3qk1THZYaMZc/LAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAcbLtKBrF+bG49kZLhYz0q0Kg8Ghz9NSwT/lYpf0CcQAA="
+  },
+  "lookupTable": {
+    "address": "3hP5XPMPAeUuK96FEjjv6vKLML8tAQ1npfJRQ5DqD66N",
+    "owner": "AddressLookupTab1e1111111111111111111111111",
+    "data": "AQAAAP//////////qn5DGQAAAAAKAXVKUt7siQpOF5XHaMYAU4q2QPcr6yen8b7haIHNpA8dAAAoD5HkKGu0Aubj3RK/HPfPNm04uR6t6pNUx2WGjGXPy94ZLuudNxfZSqEYVq49HpRz0bp3cn3sCGEyPc3W9EhMLKMxKtNBqkh6ucX3MNfuRmTSbgpFNOanzpAEazpMJN7i5kRiM5SP4OiUx0PX6szRVLVuv/tiSAkqS7ZqZSkHvQrAHK/rHR8SyADzVL8vtZCdS9W/8yf0k0P1wW/kFlDB9+oHHHWz6RU5Fp2IJX4P2rsTWoOM5ZiobtRn7rNk64IG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqRxsu0oGsX5sbj2RkuFjPSrQqDwaHP01LBP+Vil/QJxAH855HEPPGFb0+jqqT/7y5DEHtQSyG3e9apVPnZF4/eDvKB/k7s7IcGly7q5juvJddXOQgsnoqsg4QvyMs1r6MIqpAGIPYY1OXa5+UyISaYyVxG2uz9AYe0XIjLk3X3hN"
+  },
+  "state": {
+    "address": "GGinmYvCagQUfXdYAvBD2G3G24jecgeyWYpiK7oBwrM2",
+    "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+    "data": "2JJrXmhLtrEBBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkcbLtKBrF+bG49kZLhYz0q0Kg8Ghz9NSwT/lYpf0CcQAn36gccdbPpFTkWnYglfg/auxNag4zlmKhu1Gfus2TrggrAHK/rHR8SyADzVL8vtZCdS9W/8yf0k0P1wW/kFlDBdUpS3uyJCk4XlcdoxgBTirZA9yvrJ6fxvuFogc2kDx0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHVKUt7siQpOF5XHaMYAU4q2QPcr6yen8b7haIHNpA8d7ygf5O7OyHBpcu6uY7ryXXVzkILJ6KrIOEL8jLNa+jCslyl34bq1//bGhikfmU/1LzSr7RvH34j3b0P5JlksjwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABliT7ZWrhugwWyiYp2G+HCHNv7C39ebv1T6DsoMrGlA="
+  },
+  "program": {
+    "address": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "data": "AgAAADmCQIoPakydo8epE/vlATeyH3VF2cs/k72IMoMXMJdL"
+  },
+  "programData": {
+    "address": "4sVSCJqG9ZKEvnpN38qTzb7Kc8QdHakBgB87HN3FYRaz",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "data": "AwAAACwNDRwAAAAAAeq4wK4FEVgAkDzt/xQonlQZSNAoVwXOZXt8YNxmPuk+"
+  },
+  "lanes": {
+    "5009297550715157269": {
+      "chainConfig": {
+        "address": "3yW7fceQ3nzXUSRhoXj4Sfo4EUNKfvEa76BGHDgE2Dsz",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAAPALOwZpC8fivGqcyuVdF7fNgYRlIAAAAAAAAAAAAAAAAAAAAFCGvzWGNbgdjEfGbRyLnlZ9twxyEgCgGusrTwIANcT7agAAAAABAMBAtXHoAwDjxIckRwAAAPCXlz/oMwIAErcMawAAAAABAIDGpH6NAwBxhNisQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "11344663589394136015": {
+      "chainConfig": {
+        "address": "CyjDsox9hHR1NBMXDoKkXrUsG8kGn1szNQfV1qgg9Lkj",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAAIkbRz/hXMzjeCfd5B9w1u1NYH3+IAAAAAAAAAAAAAAAAAAAALqUJexV7g5yIW0Y4K2Lu6JVO/tgEgDmfOcACgAAYdApagAAAAABALAXIwEKAADjEyC2AAAAAADW1xIYCQAAKycqagAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "8481857512324358265": {
+      "chainConfig": {
+        "address": "4z91qsaUqtxnvCMYo9faebav2wJyEyPbUoT9ZEnYxRDM",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAACuk4Ir2iJxIA3R6KS9poO6b890MIAAAAAAAAAAAAAAAAAAAANJfVj4S/2FiYvjJR/7BCNuTT4BZEgAYBqLzXwAAETXqagAAAAABAODsXgtkAADjxkAdBwAAACBIvUvjWgAAhtbIagAAAAABAEB6EPNaAABxQK93BgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "15971525489660198786": {
+      "chainConfig": {
+        "address": "92AKX9HquiskXG8P3kUmGirn2atYPZwt4n2ixWwzoYQe",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAAHbrcEJQZrTyYOI0kldaWDXa+e9GIAAAAAAAAAAAAAAAAAAAAH0hRDjQ8nr8zCOz0eGlOQas5c/qEoA/giLGCQAAraSHagAAAAABALAXIwEKAADjEyC2AAAAAADW1xIYCQAA8DooagAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "9335212494177455608": {
+      "chainConfig": {
+        "address": "EMJpFKTR6wPFsHUJs3dNt96rrGAZhRfaQUKft1SQDrDc",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAAGUwZg60g02HWOXBKUao0EIK9F/XIAAAAAAAAAAAAAAAAAAAAOCIU0M/28UEJARV4pW2ROD0TDspEtDFqbs9AwAAlkR7agAAAAABALAXIwEKAADjEyC2AAAAAIAJ2k0YCQAAbuB7agAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "4949039107694359620": {
+      "chainConfig": {
+        "address": "Fyhb47RPBL7fVDXqDZFtoiLYFTuVEcHR1dciZuVcKX54",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAANFWqOgKZZPdr6CZ92dU/c4PgIpVIAAAAAAAAAAAAAAAAAAAAHbOAfDvJapmzF8eVGoAXkpjslYJEgAQpdToAAAAG13kagAAAAABALAXIwEKAADjEyC2AAAAAOZ5xRN0BwAA5MPxagAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "6433500567565415381": {
+      "chainConfig": {
+        "address": "55fiJnJGNZbwiJtnoHxUNhM3apWcKvq4R6YQzxiAeyW2",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAANdeVDxoqAoF8oGqytZJwYZhcZ3dIAAAAAAAAAAAAAAAAAAAABgK+HtHvycrLfWdzPLXam6vpiW/EgDmfOcACgAAHUcoagAAAAABALAXIwEKAADjEyC2AAAAAADW1xIYCQAAqiEqagAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "3461204551265785888": {
+      "chainConfig": {
+        "address": "4E4LnPff5pQZs9TD2iagx4z2erYfYK2a65HwhNKBKoNQ",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAAN3hmkxWIGnLQTbMsN68+71nqvI/IAAAAAAAAAAAAAAAAAAAAFvPawCL+AuSliOFRrrOF5dlewXWEgDmfOcACgAA6iYqagAAAAABALAXIwEKAADjEyC2AAAAAADW1xIYCQAAqg8qagAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    },
+    "2459028469735686113": {
+      "chainConfig": {
+        "address": "HkAYmL38tSkheTxdpVghAjmG6rgH7cV6sNdU58ySo6Hs",
+        "owner": "41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB",
+        "data": "DbHpjdQdlDgBAAAAFAAAANFWqOgKZZPdr6CZ92dU/c4PgIpVIAAAAAAAAAAAAAAAAAAAAOCIU0M/28UEJARV4pW2ROD0TDspEgDmfOcACgAA6iYqagAAAAABALAXIwEKAADjEyC2AAAAAADW1xIYCQAAPCcqagAAAAABAKByThgJAABxhpGlAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    }
+  }
+}

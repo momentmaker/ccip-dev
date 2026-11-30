@@ -14,7 +14,8 @@ const FAILED_FILL_RETRY_MINUTES = 60;
 
 /**
  * Thrown once a detail run has finished when some fills failed; each was logged and pushed back. In day mode a detail
- * request that a later retry could answer (429, 5xx or a network error) counts too.
+ * request that a later retry could answer (429, 5xx or a network error) counts too, unless the message already has its
+ * detail: that re-fill only tries to price it, and the stored row stands without it.
  */
 export class DetailFillError extends Error {
   constructor(readonly failures: string[]) {
@@ -28,14 +29,15 @@ export async function runDetails(
   scope: { limit: number } | { day: string },
   options: { deadline?: number; fallback?: FallbackLoader } = {},
 ): Promise<void> {
-  const ids =
+  const targets =
     'day' in scope
       ? await store.liveNeedingDetail(c.env.DB, scope.day)
-      : await store.dueForDetail(c.env.DB, c.deps.now().toISOString(), scope.limit);
+      : (await store.dueForDetail(c.env.DB, c.deps.now().toISOString(), scope.limit)).map((id) => ({ id, filled: false }));
+  const ids = targets.map((t) => t.id);
   const loader = options.fallback ?? fallbackLoader(c);
   const outliers: string[] = [];
   const failures: string[] = [];
-  for (const id of ids) {
+  for (const { id, filled } of targets) {
     if (options.deadline !== undefined && c.deps.now().getTime() > options.deadline) {
       console.warn(`detail fill stopped at its deadline; ${ids.length - ids.indexOf(id)} message(s) left for the per-minute job`);
       break;
@@ -43,7 +45,7 @@ export async function runDetails(
     try {
       const fill = await fillOne(c, id, loader);
       outliers.push(...fill.outliers);
-      if (fill.requestError !== null && 'day' in scope) failures.push(`${id}: ${fill.requestError}`);
+      if (fill.requestError !== null && 'day' in scope && !filled) failures.push(`${id}: ${fill.requestError}`);
     } catch (err) {
       const failure = `${id}: ${err instanceof Error ? err.message : String(err)}`;
       console.error(`detail fill failed for ${failure}`);

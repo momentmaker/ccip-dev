@@ -9,17 +9,29 @@ export const toHex = (n: number) => `0x${n.toString(16)}`;
 /** ethRpc's error when the endpoint answered with a null result and no error, as for a transaction it does not hold. */
 export const NO_RESULT = 'no result';
 
-export async function ethRpc(deps: Fetcher, url: string, method: string, params: unknown[]): Promise<unknown> {
+export type JsonRpcCall = (deps: Fetcher, url: string, method: string, params: unknown[]) => Promise<unknown>;
+
+export interface JsonRpcBody {
+  result?: unknown;
+  error?: { message?: string };
+}
+
+/** One JSON-RPC 2.0 request; throws only on an HTTP error, leaving the body's result or error to the caller. */
+export async function postJsonRpc(deps: Fetcher, url: string, method: string, params: unknown[]): Promise<JsonRpcBody> {
   const res = await deps.fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'user-agent': USER_AGENT },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const body = (await res.json()) as { result?: unknown; error?: { message?: string } };
+  return (await res.json()) as JsonRpcBody;
+}
+
+export const ethRpc: JsonRpcCall = async (deps, url, method, params) => {
+  const body = await postJsonRpc(deps, url, method, params);
   if (body.result === undefined || body.result === null) throw new Error(body.error?.message ?? NO_RESULT);
   return body.result;
-}
+};
 
 /**
  * Several calls in one JSON-RPC batch, results in call order. An endpoint that answers a batch with any call missing or

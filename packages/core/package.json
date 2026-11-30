@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./public": "./src/public.ts",
+    "./public-passport": "./src/public-passport.ts",
     "./time": "./src/time.ts",
     "./format": "./src/format.ts",
     "./names": "./src/names.ts",
@@ -19,13 +20,15 @@
     "./staking": "./src/staking.ts",
     "./staking-stats": "./src/staking-stats.ts",
     "./staking-broadcasts": "./src/staking-broadcasts.ts",
-    "./peg-format": "./src/peg-format.ts"
+    "./peg-format": "./src/peg-format.ts",
+    "./addresses": "./src/addresses.ts"
   },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
     "@noble/hashes": "^2.4.0",
     "smol-toml": "^1.9.0",
     "zod": "^4.6.5"

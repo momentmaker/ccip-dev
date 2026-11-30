@@ -188,6 +188,24 @@ describe('refreshEndpoints', () => {
     expect(endpoints.explorer).toEqual({ 'solana-mainnet': 'https://sol-scan.example' });
   });
 
+  it('carries the solanaHistory endpoint over unchanged', async () => {
+    // #given
+    const current: Endpoints = { ...base, rpc: {}, explorer: {}, ethereumLogs: [], solanaHistory: 'https://history.example' };
+    // #when
+    const { endpoints } = await refreshEndpoints({ fetch: fakeFetch(), ccipChains: [], chainlist: [], current });
+    // #then
+    expect(endpoints.solanaHistory).toBe('https://history.example');
+  });
+
+  it('carries the proofs endpoints over unchanged', async () => {
+    // #given
+    const current: Endpoints = { ...base, rpc: {}, explorer: {}, ethereumLogs: [], proofs: { 'ethereum-mainnet': 'https://proofs.example' } };
+    // #when
+    const { endpoints } = await refreshEndpoints({ fetch: fakeFetch(), ccipChains: [], chainlist: [], current });
+    // #then
+    expect(endpoints.proofs).toEqual({ 'ethereum-mainnet': 'https://proofs.example' });
+  });
+
   it('finds a blockscout explorer among the first candidates', async () => {
     const fetch = fakeFetch(rpcRoute('https://r.example', { chainId: 10 }), blockscoutRoute('https://scout.example'));
     const { endpoints, changes } = await refreshEndpoints({

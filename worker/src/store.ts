@@ -23,7 +23,7 @@ export function chunks<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
+export const placeholders = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 
 export async function runBatch(db: D1Database, statements: D1PreparedStatement[]): Promise<void> {
   for (const batch of chunks(statements, BATCH_SIZE)) await db.batch(batch);
@@ -401,14 +401,15 @@ export async function dueForDetail(db: D1Database, nowIso: string, limit: number
   return results.map((r) => r.message_id);
 }
 
-export async function liveNeedingDetail(db: D1Database, day: string): Promise<string[]> {
+/** The day's live messages still without a detail, and those filled but unpriced, which a re-fill may price. */
+export async function liveNeedingDetail(db: D1Database, day: string): Promise<{ id: string; filled: boolean }[]> {
   const { results } = await db
     .prepare(
-      "SELECT message_id FROM messages WHERE day = ? AND source = 'live' AND (detail_fetched_at IS NULL OR unpriced = 1) ORDER BY send_ts",
+      "SELECT message_id, detail_fetched_at IS NOT NULL AS filled FROM messages WHERE day = ? AND source = 'live' AND (detail_fetched_at IS NULL OR unpriced = 1) ORDER BY send_ts",
     )
     .bind(day)
-    .all<{ message_id: string }>();
-  return results.map((r) => r.message_id);
+    .all<{ message_id: string; filled: number }>();
+  return results.map((r) => ({ id: r.message_id, filled: r.filled === 1 }));
 }
 
 const FINAL_AGE_MS = 48 * 3_600_000;

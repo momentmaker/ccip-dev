@@ -1,0 +1,42 @@
+{
+  "recorded": "accounts from https://api.mainnet-beta.solana.com on 2026-11-30, all from one getMultipleAccounts at slot 475594878; lanes are the chain configs that exist among the selectors of https://api.ccip.chain.link/v2/chains?environment=mainnet; ProgramData cut to its 45-byte header",
+  "mint": "3b8X44fLF9ooXaUm3hhSgjpmVs6rZZ3pPoGnGahc3Uu7",
+  "slot": 475594878,
+  "poolProgram": "8eqh8wppT9c5rw4ERqNCffvU6cNFJWff9WmkcYtmGiqC",
+  "registry": {
+    "address": "J5S5pyFk3Uz3ZkCCnGjdMqXS6JeFFqAktNgCd8Bn1FTX",
+    "owner": "Ccip842gzYHhvdDkSyi2YVCoAWPbYJoApMFzSxQroE9C",
+    "data": "RlzPyEwROXIE9cUy5HRYI57c+xK4nWGemRjU1EZAnWlP8OlXVqHSYhUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANBNx/3KC02b+AlBp9q+3uxn05NcL2/rIdxu4L0VykwXAAAAAAAAAAAAAAAAAAAAGQAAAAAAAAAAAAAAAAAAAAAmdZ9GDuX3Q+1m0nyPKlYjvznVPtV1lVMgZh5uE+Dj2gD/AQA="
+  },
+  "lookupTable": {
+    "address": "F28bHvJKMdwPpFUPLoRBdc1kdpr7nSYAnuGbZZAP4KYJ",
+    "owner": "AddressLookupTab1e1111111111111111111111111",
+    "data": "AQAAAP//////////CKH5GQAAAAAAAfgmWYNptJ/byRBdcucAKggOhz4pCUxNKgBfqAADTp1hAADQTcf9ygtNm/gJQafavt7sZ9OTXC9v6yHcbuC9FcpMF/25XNhvo1V8VvvNZJOGcleGRHM+abZlH2vB4RaPhITKcbNayvV9jfYIhABJqRqkRK2n9Oao2fK7sPdtc6x04+ewPxo3IKViKqEzV0+jsIGyrG28QPrt3GDHcVG/ys41hzi4OIJW7w4z+5DYnOIcnL0baqS4moXxvG9+mBesO160kJDjqjP16cH4bdATHGMlOkDkWuyToen4J/ja/88pf4gG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqSZ1n0YO5fdD7WbSfI8qViO/OdU+1XWVUyBmHm4T4OPaF8BqD1mU8K5k+FQSao8xlbgrpP8hJVwAjRaJTNTtlw+4LxIF7wQN6u4CPLIwZ37LJ93vHz8HG4Ow2qigZIx1ow=="
+  },
+  "state": {
+    "address": "CrzZeZvVESeSHCnbakbYYykCtY7EQE33Lgq7aZDMX8Gv",
+    "owner": "8eqh8wppT9c5rw4ERqNCffvU6cNFJWff9WmkcYtmGiqC",
+    "data": "2JJrXmhLtrEBBt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKkmdZ9GDuX3Q+1m0nyPKlYjvznVPtV1lVMgZh5uE+Dj2gaQkOOqM/Xpwfht0BMcYyU6QORa7JOh6fgn+Nr/zyl/iDi4OIJW7w4z+5DYnOIcnL0baqS4moXxvG9+mBesO1609cUy5HRYI57c+xK4nWGemRjU1EZAnWlP8OlXVqHSYhUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPXFMuR0WCOe3PsSuJ1hnpkY1NRGQJ1pT/DpV1ah0mIVuC8SBe8EDeruAjyyMGd+yyfd7x8/BxuDsNqooGSMdaOslyl34bq1//bGhikfmU/1LzSr7RvH34j3b0P5JlksjwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABliT7ZWrhugwWyiYp2G+HCHNv7C39ebv1T6DsoMrGlA="
+  },
+  "program": {
+    "address": "8eqh8wppT9c5rw4ERqNCffvU6cNFJWff9WmkcYtmGiqC",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "data": "AgAAAI9KjDzT+mfM3TfDgBDykF7ihLb8mG8e58EiSyp3TRm+"
+  },
+  "programData": {
+    "address": "AeMEQshfd7w72oGt5cMn8196zod6gQPWskbf5BY83W1B",
+    "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "data": "AwAAAEoNDRwAAAAAAeq4wK4FEVgAkDzt/xQonlQZSNAoVwXOZXt8YNxmPuk+"
+  },
+  "lanes": {
+    "7281642695469137430": {
+      "chainConfig": {
+        "address": "Ag2oHXYMCBpeFYnofsQJuH1eiB2QR9RLbnJGhRhgkGhf",
+        "owner": "8eqh8wppT9c5rw4ERqNCffvU6cNFJWff9WmkcYtmGiqC",
+        "data": "DbHpjdQdlDgBAAAAFAAAAGCPoRIn/vS+ApCTaJT8hJDdfNoeIAAAAAAAAAAAAAAAAAAAACDAAAAAAAAAAAAAAFjQuLLP2zWMBgBQRAsUAQAAbbj/agAAAAABAMAsyJkBAABAjCUdAAAAAMDNTW8nCwAAe0D8agAAAAABABBdbycLAAAAfcgyAAAAAI/FagAAAAABABBdbycLAAAAfcgyAAAAAAAAAAAAAAAA"
+      },
+      "chainConfigV2": null,
+      "override": null
+    }
+  }
+}

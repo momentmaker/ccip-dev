@@ -141,7 +141,7 @@ An automated post tags only its subject, with an X handle kept in `labels/`: the
 
 **Staking.** The hourly staking job, after it publishes `staking.json`, posts the weekly staking sitrep (`broadcast:staking:<monday>`, the week before, on Mondays from 02:00 UTC, so the last 7 days of openings it reads still cover nearly all of the week, and retried through Tuesday) and Operator watch posts (`broadcast:operator:<address>:<unix time>`) for an operator joining, being removed or unstaking. Top-ups and unbondings go only in the weekly post. Both follow `BROADCASTS` and go to the channel and X. The first run only sets `broadcast:operator:since` to the newest such event, and an event more than 3 days old never posts.
 
-The Worker posts yesterday's daily report after the 00:07 finalize, the weekly report on Mondays (the Monday–Sunday week just ended), a post for each record or milestone a new live day sets, and one for each new Reserve deposit. Each post is a card from the site (`https://ccip.dev/og/broadcast/…png`) with a caption and no link. Spec: `docs/superpowers/specs/2026-10-11-broadcasts-design.md`.
+The Worker posts yesterday's daily report after the 00:07 finalize, the weekly report on Mondays (the Monday–Sunday week just ended), a post for each record or milestone a new live day sets, and one for each new Reserve deposit. Each post is a card from the site (`https://ccip.dev/og/broadcast/…png`) with a caption and no link; a Token Passport post is the exception, its caption ending with a link to the token's page (the day's summary post links to the Passport index's latest changes). Spec: `docs/superpowers/specs/2026-10-11-broadcasts-design.md`.
 
 - **Mode** (`BROADCASTS` under `[vars]` in `worker/wrangler.toml`; change it and push):
   - `off` (the default): nothing is posted, claimed or seeded.
@@ -181,6 +181,225 @@ In `on` mode the Worker posts the card with the X text to X through the X API (p
   `pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "DELETE FROM meta WHERE key = 'broadcast:daily:<day>' OR key = 'broadcast:daily:<day>#x-post'"`
 - **Stop X posting now:** `pnpm --filter @ccip-dev/worker exec wrangler secret delete X_ACCESS_TOKEN` stops it at once; `X_POSTS = "off"` needs a push. Either brings the X draft back.
 - **The first live post is the first real test** of OAuth 1.0a on X's v2 media upload. If it fails, it fails safe: `broadcast-x-post:<key>` alerts and nothing is posted to X. A duplicate-content refusal from X, or a post whose id could not be read, counts as sent, since the post is on X.
+
+## Token Passport
+
+The hourly cron reads each CCIP token's pool settings once a day with `eth_call` (from the first run at or after 01:00 UTC, within a six-minute budget per run, resuming in later hours), evaluates three checks per row (single key, rate limit, pool pointers), and publishes `passport.json`, the sixteen `passport/<0-f>.json` shards and `passport-events.json` to `data.ccip.dev/v1/`. The site builds `/passport/` and a page per token from them; confirmed flag changes post to the Telegram channel and never to X. The rule behind every check is in `docs/methodology.md`, "Token Passport". Plan: `docs/plans/2026-11-22-2139-feat-token-passport-plan.md`.
+
+- **Plan:** the account is on the Workers Paid plan, which the job needs: a run makes far more than the Free plan's 50 subrequests and uses more than its 10 ms of CPU. Do not switch it on under a Free plan.
+- **Ethereum is the long chain:** about 670 requests a day for its 222 rows. A chain's reading has a 5-minute limit inside the 6-minute run budget, and a chain past its limit fails for the day. Passport runs last in the hourly cron, so no chain reading runs past 11 minutes into the invocation: when the Reserve and staking scans before it run long (each may take 4 minutes when catching up), the run reads fewer chains or none, and later hours read them. Watch Ethereum in the dry run: if it fails or comes close to the limit, the endpoint in `config/endpoints.json` is too slow.
+
+### Switches
+
+All three live under `[vars]` in `worker/wrangler.toml`; change one and push (the deploy applies it). Any other value counts as `off`.
+
+| `PASSPORT` | `PASSPORT_PUBLIC` | Reads and stores | Publishes and builds pages | Posts to Telegram |
+|---|---|---|---|---|
+| `off` | either | no | no | no |
+| `dry` | either | yes | no, the files go to the `ccip-dev-archive` bucket under `passport-dry/v1/` | no |
+| `on` | `off` | yes | yes | no, post records are marked seeded and never sent |
+| `on` | `drafts` | yes | yes | to the owner's drafts chat only |
+| `on` | `on` | yes | yes | yes, to `@ccipdev` |
+
+`PASSPORT_PUBLIC` gates Passport posts only and is independent of `BROADCASTS`: other broadcasts are untouched in every row. The first run with `PASSPORT = "on"` clears the passport tables (the dry run's readings are discarded), sets `passport:since` in `meta` to that day and takes every reading as a baseline that posts nothing. Turning `on` off and on again later keeps the record and takes no new baseline.
+
+`PASSPORT_SOLANA` decides whether Solana is read. It takes effect only while `PASSPORT = "on"`; with `PASSPORT` off or dry it counts as `off`.
+
+| `PASSPORT_SOLANA` | Reads Solana | Solana in the public files, the change log and on Telegram |
+|---|---|---|
+| `off` | no | no: Solana rows read "not readable" (`non-evm-chain`) |
+| `dry` | yes, into the archive bucket only: the day's readings and Solana's chain state go to `passport-solana-dry/state/<day>.json`, and the day's evaluation with Solana to `passport-solana-dry/v1/` | no: the public files still show Solana rows as `non-evm-chain`, and nothing about Solana goes to the passport tables or the wire |
+| `on` | yes, stored like any chain | yes. The first reading of each Solana result is its baseline and posts nothing, and so are EVM lane results whose other side is a Solana row |
+
+In dry mode a Solana reading that fails never holds back the day's public evaluation, and `passport-incomplete` does not name Solana. Solana is read from `rpc."solana-mainnet"` in `config/endpoints.json` (accounts) and `solanaHistory` (the transaction history used to find a Squads vault's multisig). With `on`, found vault matches are cached in D1 `meta` under `passport:squads:<vault>`; a dry run keeps them for that run only and writes no D1 row. If the dry state in R2 cannot be loaded, Solana is skipped that run; if it cannot be saved, or the dry evaluation cannot be published, the run goes on. Each sends a `passport-solana-dry` alert.
+
+### Rollout (one time)
+
+1. Deploy with both switches `"off"` (the default).
+2. Set `PASSPORT = "dry"` for at least two daily runs, and no longer than the hand check needs. Pass the dry-run gate (below).
+3. Draw a sample and run the hand check (below) against the dry run's files. Record the outcome.
+4. Set `PASSPORT = "on"`. The next run is the baseline, and the section goes public after its site build.
+5. Set `PASSPORT_PUBLIC = "drafts"` and keep it there until one confirmed change has been previewed in the owner's chat: one preview for the token, nothing from Passport on the channel or on X, and no change to other broadcasts.
+6. Set `PASSPORT_PUBLIC = "on"`.
+
+### Solana rollout (one time)
+
+1. With `PASSPORT = "on"`, set `PASSPORT_SOLANA = "dry"` and push.
+2. Leave it for at least two daily runs, and pass the gate under "Solana dry run".
+3. Draw a sample from the Solana dry run and run the Solana hand check (end of "Hand check"). Record the outcome in a GitHub issue titled `Passport Solana hand check <dry-run day>`.
+4. Set `PASSPORT_SOLANA = "on"` in a commit that names the issue. The next reading is Solana's baseline: Solana results appear on the pages and nothing about them posts. A token post record names the units it covers, so for Solana's first two days with `on` this returns no rows:
+   `pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "SELECT id, day, kind, state FROM passport_posts WHERE facts LIKE '%124615329519749607%'"`
+   A `summary` record names only its tokens, not their units. If one appears on those days (more than ten tokens with posts), check its tokens' Solana rows on their pages.
+
+### Dry run
+
+The dry run writes the same three kinds of file as `on`, to the archive bucket: `passport-dry/v1/passport.json`, `passport-dry/v1/passport/<0-f>.json` and `passport-dry/v1/passport-events.json`, rewritten at each day's evaluation.
+
+**Download them** (bash or zsh, from the repo root; `$HOME` is expanded before wrangler runs in `worker/`):
+
+```sh
+DRY="$HOME/passport-dry"; mkdir -p "$DRY/passport"
+for f in passport.json passport-events.json; do
+  pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-dry/v1/$f" --file "$DRY/$f" --remote
+done
+for h in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do
+  pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-dry/v1/passport/$h.json" --file "$DRY/passport/$h.json" --remote
+done
+```
+
+**Gate.** Do not go on to the hand check until all of these hold for two consecutive days:
+
+- **Every chain with an endpoint was read on both days, or its failure is explained.** `passport_chains` holds one row per chain the job tries; `ok_day` is the last day it read:
+  `pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "SELECT c.name, p.ok_day, p.tried_day, p.attempts, p.failures, p.transport FROM passport_chains p LEFT JOIN chains c ON c.selector = p.chain ORDER BY p.ok_day, c.name"`
+  A chain whose `ok_day` is not today failed both tries: read its `passport-chain` or `job-failed:passport` alert and the Worker logs, and fix or explain it (a dead endpoint, an `eth_chainId` that differs from the `chains` row, a block behind the last accepted one, a stale block).
+- **No `passport-incomplete` alert** on either day.
+- **Every pair flagged from one side only is listed, and each such row is confirmed to belong to its group.** The CCIP API's `groupId` is how the job decides two rows are the same token, and how it assigns them is not verified. A pool-pointer flag where one side points correctly (or has no lane, or could not be read) is what a row put in the wrong group looks like. `pnpm passport:sample` lists every such pair at the top of its output; for each, open both tokens on the explorer and confirm they are the same token from the same project. A row that is not belongs to another group: it is the CCIP API's grouping that is wrong, so the flag would be false; note it and stop the launch until it is handled.
+- **Note how many rows are "not readable" and why.** Count the single-key results by reason:
+  `jq -s '[.[].tokens[].rows[].single_key | select(. != null and .value == "not readable") | .reason] | group_by(.) | map({reason: .[0], rows: length})' "$HOME"/passport-dry/passport/*.json`
+  Expected at launch: Solana, Aptos and Canton rows (`non-evm-chain`; once `PASSPORT_SOLANA = "on"`, Solana rows are read and only the other non-EVM rows stay `non-evm-chain`), chains with no endpoint or no directory entry (`no-endpoint`, `no-registry`), and the lane checks of USDC-style proxy pools (`proxy-pool`). Known cases:
+  - **Chains in one list and not the other:** an endpoint comes from `config/endpoints.json` by chain name and a registry from `config/ccip-directory.json` by selector, and a chain needs both. On 2026-11-23 nine EVM chains had one and not the other: `mova-mainnet-2` and `nexon-mainnet-henesys` have a directory entry and no endpoint (`no-endpoint`); `ethereum-mainnet-blast-1`, `ethereum-mainnet-polygon-zkevm-1`, `fantom-mainnet`, `kusama-mainnet-moonriver`, `lisk-mainnet`, `tac-mainnet` and `tron-mainnet-evm` have an endpoint and no directory entry (`no-registry`). Their rows read "not readable" until both lists have them (see "Add a chain's endpoint").
+  - **LINK on Ethereum:** its single-key check reads "not readable" (`party-unidentified`): the admin timelock has a proposer that is a Safe on the singleton `0x2ed1a552c03f843a2db7de10ad390d24bb66cee0`, which is not in safe-global's safe-deployments, so the Safe is not recognised. Recognising it means adding the singleton to `SAFE_SINGLETONS` in `packages/core/src/passport-principals.ts` after a review of its bytecode, which is a method change (see "Change the reading method").
+
+### Solana dry run
+
+With `PASSPORT_SOLANA = "dry"` the day's evaluation with Solana goes to `passport-solana-dry/v1/` (the same three kinds of file as `passport-dry/v1/`), and Solana's readings and chain state to `passport-solana-dry/state/<day>.json`. The state file is written at each Solana reading; the `v1` files at each day's evaluation.
+
+**Download them** (bash or zsh, from the repo root). The state file is the one for the day the `v1` files carry:
+
+```sh
+SOL="$HOME/passport-solana-dry"; mkdir -p "$SOL/passport"
+for f in passport.json passport-events.json; do
+  pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-solana-dry/v1/$f" --file "$SOL/$f" --remote
+done
+for h in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do
+  pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-solana-dry/v1/passport/$h.json" --file "$SOL/passport/$h.json" --remote
+done
+DAY=$(jq -r .day "$SOL/passport.json")
+pnpm --filter @ccip-dev/worker exec wrangler r2 object get "ccip-dev-archive/passport-solana-dry/state/$DAY.json" --file "$SOL/state.json" --remote
+```
+
+**Gate.** Do not go on to the Solana hand check until all of these hold for two consecutive days:
+
+- **Solana was read on both days.** Solana's chain state is in the state file, not in `passport_chains`: `jq .chain "$SOL/state.json"` shows `okDay` equal to the day and `failures` 0. A failed day has `okDay` behind: read the Worker logs (`Passport reading of solana-mainnet failed`). The causes are a node that is not Solana mainnet (its genesis hash), a slot whose block is more than 3 hours old, a node that refuses Worker traffic, or the 5-minute chain limit. Replace the endpoint in `config/endpoints.json` and deploy.
+- **No `passport-calls:124615329519749607` alert every day for the same rows.** A row named each day has a registry entry or lookup table that does not decode.
+- **The public files still show Solana as `non-evm-chain`:**
+  `for h in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do curl -s "https://data.ccip.dev/v1/passport/$h.json"; done | jq -s '[.[].tokens[].rows[] | select(.chain == "124615329519749607") | .unreadable] | group_by(.) | map({unreadable: .[0], rows: length})'`
+  Every Solana row should read `non-evm-chain`.
+- **Note how many Solana rows are "not readable" and why:**
+  `jq -s '[.[].tokens[].rows[] | select(.chain == "124615329519749607") | .single_key | select(. != null and .value == "not readable") | .reason] | group_by(.) | map({reason: .[0], rows: length})' "$SOL"/passport/*.json`
+  Expected: `party-unidentified` for owners of a kind the reader does not know (a program-owned account, an SPL Token multisig, a Squads multisig with a config authority, a Squads vault whose multisig was not found, a Chainlink timelock or MCM instance not pinned), `pool-type-not-recognised` for an issuer's program whose State or chain configs do not decode with the standard layout, and `proxy-status-unknown` when a pool program's Program or ProgramData account does not read. Look at each: a row that should read is a decoder or classifier gap to fix before `on` (a method change).
+- **Pairs flagged from one side only** are listed at the top of the sample, as for the EVM gate. A pair between a Solana row and an EVM row compares addresses across families by their bytes: an EVM pool holds a Solana address as a 32-byte word, and a Solana pool holds an EVM address as 20 bytes or a left-padded word.
+
+### Hand check
+
+The hand check is the gate to `PASSPORT = "on"` (the first Success Criterion). It compares a sample of the dry run's readings with a block explorer.
+
+1. **Draw the sample:** `pnpm passport:sample "$HOME/passport-dry" --seed <n> > "$HOME/passport-dry/hand-check.md"`. Pick any seed and write it down; the same files and seed give the same sample. The script reads the sixteen shards, takes chain names from `https://data.ccip.dev/v1/chains.json` (or `--chains <file>`) and explorers from `config/endpoints.json` (or `--endpoints <file>`). The sample holds at least one token for every pool version, party kind, result of each check and reason code in the dry run; each token lists every row with its contract addresses as explorer links (a bare address where the chain has no explorer), its parties, lanes and results, each with a box to tick.
+2. **Check every token in the sample against the chain**, on the explorer's Read Contract tab (the getters for each pool version are in `docs/research/2026-11-22-ccip-pool-read-surface.md`, section 4):
+   - **Pool:** the TokenAdminRegistry's `getPool(token)` (or `getTokenConfig(token)`) is the listed pool, and its `typeAndVersion()` matches.
+   - **Every party** with its kind and signer count: the pool `owner()`, the registry administrator (`getTokenConfig(token)`), `getRateLimitAdmin()`, the owner of a 2.0 pool's hooks contract, and the proxy admin (the EIP-1967 admin slot) when the pool is a proxy. A wallet has no code (or EIP-7702 delegation code) and is one signer; a Safe's threshold and owner count come from `getThreshold()` and `getOwners()`; an MCMS counts the fewest signers its root group needs; a timelock takes the weakest of its proposers, bypassers and admins.
+   - **Each lane:** `getCurrentOutboundRateLimiterState(remote selector)` gives the limit switch, capacity and rate; the per-hour figure is capacity + rate × 3600 in raw units, divided by 10^decimals for tokens. A 2.0 pool that allows fast finality also has a fast-finality figure.
+   - **Remote token and remote pools:** `getRemoteToken(remote selector)` is the other row's token, and `getRemotePools(remote selector)` (`getRemotePool` on 1.5.0) contains the other row's pool. The sample prints what each lane should hold.
+   - **Verifier lists:** the outbound and inbound lines match the pool's and lane's verifiers (names from `config/ccip-directory.json`; an address not in it is a custom verifier).
+   - **The three results** (single key, rate limit, pool pointers) and their reasons follow from what you read, by the rules in `docs/methodology.md`.
+3. **One wrong reading stops the launch** until it is explained. Find the cause (a decoder, the classifier, an endpoint, the group); if the fix changes how readings are classified it is a method change. Then run the dry run again for the days the fix needs and draw a new sample.
+4. **Record the outcome:** open a GitHub issue titled `Passport hand check <dry-run day>` with the seed, the filled-in `hand-check.md` and the verdict ("no wrong reading", or each wrong reading and its explanation), and close it when the verdict is "no wrong reading". The commit that sets `PASSPORT = "on"` names the issue.
+
+**Solana hand check.** The gate to `PASSPORT_SOLANA = "on"`. Steps 3 and 4 above apply as written, with the issue titled `Passport Solana hand check <dry-run day>` and named by the commit that sets `PASSPORT_SOLANA = "on"`.
+
+1. **Draw the sample:** `pnpm passport:sample "$HOME/passport-solana-dry" --seed <n> > "$HOME/passport-solana-dry/hand-check.md"`. Each Solana row's pool program comes from its published `pool_program`; the script stops, naming the rows, if a read Solana row with a pool has none. Beyond the EVM coverage, the sample holds a token for every Solana pool type and every party kind on a Solana row. Solana addresses link to Solscan (`https://solscan.io/account/<address>`). Each Solana row lists the accounts to open: the registry entry, the State, one chain config per lane, the Program and its ProgramData. The script derives each the way the reader does.
+2. **Check every Solana row on Solscan.** Open each listed account. Solscan decodes an Anchor account's fields when the program publishes its IDL; otherwise compare the raw data with the layouts in `docs/research/2026-11-29-solana-ccip-pool-read-surface.md` (sections 2 to 4 and 6):
+   - **Registry entry:** its `administrator` is the registryAdministrator party. Its `lookup_table` names an address lookup table whose entry 2 is the Program and entry 3 the State in the list. A registry entry with no lookup table means no pool is set.
+   - **State:** `mint` is the token, `owner` is the poolOwner party and `rate_limit_admin` the rateLimitAdmin party. The pool type follows from the Program: `41FGToCm…` BurnMint, `8eqh8wpp…` LockRelease, `CCiTPESG…` CCTP, `Lomb8TTC…` Lombard, any other program OwnProgram. For an OwnProgram row, also confirm on the token's EVM row that `getRemotePools(124615329519749607)` includes the State address. Its bytes32 is the State's 32 bytes.
+   - **Each lane's chain config:** remote token and remote pool addresses (an EVM token is a 32-byte left-padded word, an EVM pool 20 raw bytes), and the outbound and inbound limits: enabled, capacity and rate, in the mint's decimals. The per-hour figure is capacity + rate × 3600. A lane the sample lists exists as an account; a chain config that does not exist is no lane.
+   - **Program and ProgramData:** the Program page shows its upgrade authority. That is the proxyAdmin party, labelled "upgrade authority" on Solana rows. A program with no upgrade authority (frozen) has that party absent.
+   - **Every party** with its kind and signer count. A wallet is an ordinary key (System-owned or not yet created) and one signer. An SPL multisig (a 355-byte account owned by the Token or Token-2022 program) is unidentified: its m of n binds only SPL Token instructions, and the pool programs, router and upgradeable loader see only the key it was created at. A Squads vault is an off-curve System account; open a recent transaction of the vault to find its Squads multisig. The count is the threshold of members with the Vote permission, and its config authority must be `11111111111111111111111111111111`. A Chainlink timelock is a timelock signer of one of the instances pinned in `packages/core/src/passport-principals-solana.ts`. It takes the weakest of the proposers and bypassers in its access lists and the admins (the config owner and the owners of those lists). An MCM counts the fewest signers its root group needs. The mint and freeze authorities are not parties: ignore them.
+   - **The three results** follow from what you read, by the rules in `docs/methodology.md`.
+
+### Alerts
+
+| Signature | What it means and what to do |
+|---|---|
+| `passport-chain:<selector>` | The chain's reading failed for three or more days in a row (each day gets two tries). Its rows keep their last results for seven days, then read "not readable" (`reading-too-old`). Read the error in the alert: an endpoint that stopped answering, an `eth_chainId` that differs from the `chains` row, a block lower than the last one accepted, or a stale block. Replace the endpoint in `config/endpoints.json` (or wait for the `endpoints` pull request) and deploy. **Solana** (`passport-chain:124615329519749607`, also in dry mode, where the state file holds the failure count): a node whose genesis hash is not Solana mainnet's, a slot whose block is more than 3 hours old, an account endpoint (`rpc."solana-mainnet"`) or history endpoint (`solanaHistory`) that stopped answering or refuses Worker traffic, or the 5-minute chain limit. An error from the history endpoint while looking for a Squads vault's multisig fails the whole Solana reading. |
+| `passport-calls:<selector>` | Some rows' calls failed on their own; those rows kept their stored reading, and the alert names each with its first failure. Once is usually a flaky endpoint. The same row every day is a pool variant the reader does not know: record it with `pnpm passport:record <chain> <token> <name>` and look at what it answers. On Solana a row is unread when its mint is not a 32-byte key, its registry entry does not decode, or its lookup table is missing or does not decode. |
+| `passport-module-changed:<chain id>:<module>` | A Safe module pinned in `REVIEWED_MODULES` has a storage root other than the reviewed one: its members, permissions or owner changed after the review. Every Safe that enables it reads "not readable" (`party-unidentified`) until it is handled; that is the safe side, so nothing is wrong on the pages. Re-run the review (see "Review a Safe module"). If the new permissions are still out of reach of bridge settings, re-pin the module with the new root, block and targets; otherwise remove the pin. Either is a method change. The alert repeats daily while the root differs. |
+| `passport-module-unread:<chain id>:<module>` | A pinned Safe module's storage root has not read on two daily readings in a row, so every Safe that enables it reads "not readable" on that chain. The message names the first day and the endpoint's error. On Ethereum the root comes from the `proofs` endpoint in `config/endpoints.json`; elsewhere from the chain's RPC. Check that endpoint answers `eth_getProof` a dozen blocks behind its head; if not, replace it and deploy. The alert repeats daily until a root reads. |
+| `passport-lanes` | The CCIP lanes endpoint (`api.ccip.chain.link/v2/lanes`) failed. The job read with the last stored lane list, or, with none stored, read no chain that run. Once is an API blip. If it lasts into 22:00 UTC the day closes with the chains unread and a `passport-incomplete` alert follows. |
+| `passport-incomplete` | At 22:00 UTC the day was evaluated with the named chains still unread. Usually one slow chain (Ethereum first) or many retries. Results of the unread chains keep their last reading. Repeated, find the slow endpoint and replace it. In the dry run this fails the gate. |
+| `passport-solana-dry` | With `PASSPORT_SOLANA=dry`, Solana's dry state in R2 (`passport-solana-dry/state/<day>.json`) could not be loaded or saved, or the dry evaluation could not be published. EVM chains and the public day are not affected. A failed load skips Solana that run; the next run tries again. Repeated, check the ARCHIVE bucket. |
+| `passport-pending` | The named results changed and went pending; each posts after the next successful reading agrees (on a later day, within seven days). Only results whose confirmation posts (a flag raised or cleared) are named; one going from "not readable" to clear confirms silently. This is the day to check them: read each on the explorer before the next day's reading (from 01:00 UTC). If one is a wrong reading, add a correction (below) before then. |
+| `passport-cap` | More than ten tokens have posts today: ten get their own and one summary covers the rest. Many tokens changing at once can be a wrong reading across many tokens: check a few against the chain; if the reading is wrong, withdraw the section (below). |
+| `passport-post-dropped:<id>` | A post record did not go out within 48 hours of becoming due, because its token page or its card did not answer. It is never sent. Check the site build ran (`gh run list --workflow site`) and the page and card answer. |
+| `job-failed:passport` | The job threw. Read the message and the Worker logs (`wrangler tail`); the next hour retries. |
+| `site-dispatch` | The site build after a Passport publish could not be started (see "Incidents and alerts"). The scheduled builds pick the files up. |
+
+Passport posts use the broadcast dedup key `broadcast:passport:<record id>` in `meta`.
+
+Solana results that read "not readable" raise no alert of their own; look for them in the pages or the dry run's files:
+
+- **A Squads vault reads `party-unidentified`** when its multisig was not found in the vault's five newest transactions (an idle vault, or one whose recent transactions do not touch the multisig), or when the multisig has a config authority, which can change its members alone. A found match stays cached in `meta` (`passport:squads:<vault>`) and is proven again by derivation at every reading. A vault never found reads unidentified until a later reading finds it.
+- **A new Chainlink timelock or MCM instance reads `party-unidentified`.** The Solana reader recognises only the instance ids pinned in `TIMELOCK_IDS` and `MCM_IDS` in `packages/core/src/passport-principals-solana.ts`. Adding one is a method change (see "Change the reading method"). Find the id with `getProgramAccounts` on the timelock (`DoajfR5t…`) or MCM (`5vNJx78m…`) program, filtered by its Config or MultisigConfig discriminator.
+
+### Statements and corrections
+
+Both are entries in `labels/passport.toml`; its header documents every field. Requests arrive through the "Passport result" issue form (`.github/ISSUE_TEMPLATE/passport.yml`) or a direct message to ccip.dev's X account. Run `pnpm labels:check`, push, and the deploy bundles the file; the hourly run evaluates again when the bundled entries change, so the entry shows within the hour. Close the issue with the commit.
+
+- **Add a statement** (a team's own words beside a result; it never changes the result, the announced state or a post). Attach it only when its source is tied to the project, and record how you verified it:
+  - `verified_via = "x"`: the post is on the project's own X account, a handle verified as in "Labels and handles" (linked from the project's own website). `verified_source` is the handle without the `@`.
+  - `verified_via = "website"`: the text is on an https page of the project's own site. `verified_source` is that page.
+  - `verified_via = "signature"`: the message is signed by an address that controls the token's pool; recover the signer with an EIP-191 verifier and check it is the pool's owner on the page. `verified_source` is that address.
+  - Anything else is declined. `answers` is the result value the statement answers; once the result moves away from it, the statement moves to the page's log.
+- **Add a correction** (a wrong reading). It names the result (`chain`, `token`, `check`, and `remote_chain` and `remote_token` for a lane), the corrected `value` and `reason`, and the `basis` of the result it corrects, copied from the published result. The shard is `passport/<first hex digit of the page id>.json` (a page id is the registry group id):
+  `curl -s https://data.ccip.dev/v1/passport/<h>.json | jq '.. | objects | select(.key? == "single-key/<selector>:<token address>") | {key, value, reason, basis}'`
+  (a rate-limit key is `rate-limit/<selector>:<token>/<remote selector>`; a pool-pointer key is `pool-pointer/<selector>:<token>/<remote selector>:<remote token>`). The correction applies only while the result's basis still matches, so a later real change shows through and the entry then does nothing. It is logged as a correction, and when it changes what was announced it posts, worded as a correction, after the next reading.
+
+### Add a chain's endpoint
+
+A chain is read only when it has both an RPC in `config/endpoints.json` (`rpc`, under the chain's CCIP name as in `labels/ccip-chains.json`) and an entry under its selector in `config/ccip-directory.json` (router and TokenAdminRegistry, from Chainlink's directory). The `endpoints` workflow refreshes both in its daily pull request; by hand, `pnpm endpoints:refresh` and `pnpm directory:refresh`. To add a missing endpoint, put a working keyless RPC under the chain's name, check it answers `eth_chainId` with the chain's id, review the directory entry's registry address (the reader checks its `typeAndVersion()` names a TokenAdminRegistry), and deploy. The next day's reading includes the chain; its rows' first reading is their baseline and posts no flag change.
+
+`proofs` in `config/endpoints.json` names, by chain, a node that answers `eth_getProof` at the reading's pinned block when the chain's own `rpc` refuses it. The reader sends it only the storage-root reads of reviewed Safe modules. Ethereum's is set because `ethereum-rpc.publicnode.com` refuses proofs a few blocks behind the head. A chain with a pinned module and no `proofs` entry reads proofs from its `rpc`; if that fails, the Safe reads "not readable" with a "did not read" reason. Check a new entry with an `eth_getProof` call 20 blocks behind the head.
+
+### Change the reading method
+
+Any change to how a reading is classified (a decoder, `SAFE_SINGLETONS`, `REVIEWED_MODULES`, the classifier's rules, a check's rule) is a method change and needs all three, in the same commit:
+
+1. Bump `METHOD_VERSION` in `packages/core/src/passport-principals.ts`.
+2. Update the golden files: `pnpm --filter @ccip-dev/core exec vitest run test/passport-principals.test.ts test/passport-checks.test.ts -u` (with `-u` before the paths, vitest 4 takes the first path as its value and skips that file), then review the diff of `packages/core/test/fixtures/passport/principals/golden.json` and `checks/golden.json`: every changed result should be one the change meant.
+3. Add a dated line to the method log at the end of `docs/methodology.md`'s Token Passport section, saying what changed.
+
+A result that differs only because of the new method is logged as "re-classified" and posts nothing; a real change on the same day still posts. Without the version bump the changed results would count as real changes and post, and the golden tests fail.
+
+Adding a Safe singleton to `SAFE_SINGLETONS` also needs a review of the singleton's bytecode against a known Safe release first.
+
+Adding, re-pinning or removing a Safe module in `REVIEWED_MODULES` also needs a review first (below).
+
+On Solana the same holds for the Solana decoders (`packages/core/src/solana-accounts.ts`), the classifier in `packages/core/src/passport-principals-solana.ts` and the Chainlink timelock and MCM ids pinned there (`TIMELOCK_IDS`, `MCM_IDS`). Before pinning an id, check that its config account is owned by the Chainlink timelock or MCM program and decodes.
+
+### Review a Safe module
+
+A Safe with a module enabled reads "not readable" (`party-unidentified`) unless the module is pinned in `REVIEWED_MODULES` (`packages/core/src/passport-principals.ts`). Pin one only after this review; pinning is a method change.
+
+1. **Run the script:** `pnpm passport:review-module <chain name> <Safe address>`. It needs `ETHERSCAN_API_KEY` in `.env` (a free Etherscan v2 key) and covers only chains Etherscan's free tier serves: BSC is refused. It picks a review block five minutes behind the head, replays every Zodiac Roles v2 event of each enabled module up to that block, reads the storage root there, and replays the module's latest role use with `debug_traceCall`. For a chain with no free trace endpoint (Sonic), add `--simulate-on <chain> <module>` naming a module of the same mastercopy on a chain that has one. Run chains one at a time: Etherscan's free tier allows 3 calls a second.
+2. **Read the report.** For each module: the code line names the mastercopy; owner, avatar and target are the Safe; there are no allowances, default roles or delegatecall (`execution options 0`); every unwrap adapter is Zodiac's MultiSendUnwrapper on a safe-global MultiSend; the role-use simulation did not write the module. Then read every target: none may answer `typeAndVersion()` (a CCIP contract), and for each, look up on the explorer what the allowed function does. A target that can change a pool, the registry entry, a proxy admin or a hooks contract, or that owns one, rules the pin out even when the script finds no disqualifier.
+3. **Pin.** The script prints a pin entry only when it finds no disqualifier. Copy its root, block and targets into `REVIEWED_MODULES` under the chain id, with a comment saying what the module is, when it was reviewed, what its roles may call and why that does not reach bridge settings. Keep each report for the pull request.
+4. **Ship it as a method change** (above), with the modules, review date and what they may call in the method log line.
+
+The daily reading checks each pinned module's code and storage root at its pinned block. Any write to the module's storage moves the root, so a changed module reads unidentified again and raises `passport-module-changed`. A row whose own pool, registry, proxy admin, hooks contract or party is among a module's targets reads unidentified whatever the root.
+
+### Withdraw the section
+
+For a wrong reading across many tokens, or anything that must come down at once:
+
+1. Set `PASSPORT = "off"` in `worker/wrangler.toml`, push, and wait for the deploy. The job stops reading, publishing and posting.
+2. Delete the public files:
+   ```sh
+   for f in passport.json passport-events.json passport/0.json passport/1.json passport/2.json passport/3.json passport/4.json passport/5.json passport/6.json passport/7.json passport/8.json passport/9.json passport/a.json passport/b.json passport/c.json passport/d.json passport/e.json passport/f.json; do
+     pnpm --filter @ccip-dev/worker exec wrangler r2 object delete "ccip-dev-public/v1/$f" --remote
+   done
+   ```
+3. Run the site build: `gh workflow run site`. With no `passport.json` the build passes, builds no token page, `/passport/` says pages appear after the first reading is published, and the nav loses the Passport link.
+
+Turning it back on resumes from the stored record (no new baseline).
 
 ## Moments
 
@@ -511,8 +730,14 @@ If the ingest resume walk never finishes, delete its two meta keys. The next run
   2. Simulate LINK `transferAndCall(PriorityPool, amount, abi.encode(false, FundFlowController.getDepositData(amount)))`
      with `eth_call` from an address holding enough LINK (the Curve pool works), for `amount` = `premium.instant` and
      for `premium.instant + 1000`.
-  3. If the first reverts, the cap is too high: fix `mintInstant` in `packages/core/src/peg-live.ts` with a test. If
-     the second succeeds, the cap is too low.
+  3. Do not judge by whether the call reverts: with the `false` flag the PriorityPool mints what fits and sends the
+     rest of the LINK back. Trace each call (`debug_traceCall` with the `callTracer` and `withLog`, on an RPC that
+     offers it, such as `eth.drpc.org`) and read the stLINK `Transfer` from the zero address. If the first mints less
+     than `amount`, or reverts, the cap is too high; if the second mints more than `premium.instant`, the cap is too
+     low. Either way, fix `mintInstant` in `packages/core/src/peg-live.ts` with a test.
+  4. A `canDeposit()` near zero alone is not a fault: the pool is full, minting stLINK is closed until stake.link
+     raises the limit or deposits leave, and Curve is the only route. On 2026-11-30 the alert fired for the first time
+     this way, with `premium.instant` 0.00161 LINK and a 1,000 LINK call minting exactly that.
 
 ## Website (ccip.dev)
 
