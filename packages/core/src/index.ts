@@ -42,6 +42,7 @@ export * from './passport-read-solana';
 export * from './passport-principals';
 export * from './passport-wire';
 export * from './passport-checks';
+export { bySelector } from './addresses';
 export * from './passport-notes';
 export * from './public-passport';
 export * from './passport-principals-solana';

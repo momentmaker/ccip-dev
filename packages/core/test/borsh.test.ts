@@ -40,6 +40,19 @@ describe('BorshCursor', () => {
     expect(fields).toEqual([null, 300]);
   });
 
+  it('reads fixed-length raw bytes with no length prefix, then reads on after them', () => {
+    // #given three raw bytes, then a u8 7
+    const cursor = new BorshCursor(Uint8Array.from([0xab, 0xcd, 0xef, 7]));
+    // #when three fixed bytes are read, then a u8
+    const fields = [Array.from(cursor.fixed(3)), cursor.u8()];
+    // #then the bytes come back as they are and the u8 follows
+    expect(fields).toEqual([[0xab, 0xcd, 0xef], 7]);
+  });
+
+  it('fails a fixed-length read that runs past the end of the data', () => {
+    expect(() => new BorshCursor(Uint8Array.from([1, 2, 3])).fixed(4)).toThrow('past the end');
+  });
+
   it('skips bytes it does not need and reads on after them', () => {
     // #given two bytes to pass over, then a u8 7
     const cursor = new BorshCursor(Uint8Array.from([0xff, 0xff, 7]));

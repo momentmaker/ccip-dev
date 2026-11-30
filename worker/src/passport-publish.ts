@@ -1,5 +1,5 @@
 import {
-  addDays, buildTokenGroupIndex, bySelector, CHECK_KINDS, groupName, llamaKey, normalizeAddress, passportNoteKey, rollupChecks, tokenClaims, tokenGroupEntry,
+  addDays, buildTokenGroupIndex, bySelector, CHECK_KINDS, groupName, llamaKey, normalizeAddress, passportNoteKey, rollupChecks, SOLANA_SYSTEM_PROGRAM, tokenClaims, tokenGroupEntry,
   type ArrivalItem, type ChainRef, type CheckKind, type CheckResult, type CheckValue, type DesignReason, type PassportPostRecord, type PassportStatement, type PerHourFigure,
   type PoolPointerResult, type RateLimitResult, type RowRef, type SingleKeyResult, type TokenAmount,
 } from '@ccip-dev/core';
@@ -10,7 +10,7 @@ import { byName } from '@ccip-dev/core/roster';
 import type { RunContext } from './context';
 import type { PassportMode } from './passport-config';
 import * as passportStore from './passport-store';
-import { groupBy, rowKey } from './passport-store';
+import { groupBy, rowKey, SOLANA_DRY_PREFIX } from './passport-store';
 import { fallbackLoader, priceFallback } from './price-fallback';
 import { putJson, TTL, usd } from './publish';
 import { triggerSiteBuild } from './site-build';
@@ -25,8 +25,6 @@ export const EVENTS_DAYS = 60;
 export const LATEST_EVENTS = 10;
 /** With PASSPORT dry the files go to ARCHIVE under this prefix (KTD20). */
 export const DRY_PREFIX = 'passport-dry/';
-/** With PASSPORT_SOLANA dry the write-free evaluation with Solana read goes to ARCHIVE under this prefix (KTD5). */
-export const SOLANA_DRY_PREFIX = 'passport-solana-dry/';
 /** A stored price older than this prices no per-hour figure: the prices job refreshes only keys that messages touch. */
 const PRICE_FRESH_MS = 86_400_000;
 
@@ -57,8 +55,6 @@ export interface Publication {
 
 const keyOf = (r: PublishRow) => rowKey(r.registry.chain, r.registry.address);
 const ZERO_ADDRESS = /^0x0+$/;
-/** Solana's default key: a registry entry with no pool. */
-const SOLANA_NO_KEY = '11111111111111111111111111111111';
 
 /**
  * KTD19: writes passport.json, the sixteen passport/<h>.json shards and passport-events.json once each, then asks for a
@@ -186,7 +182,7 @@ const indexLine = ({ rows, log: _log, ...line }: PassportToken) => ({ ...line, a
 function poolOf(stored: passportStore.StoredRow | undefined): string | null {
   if (!stored?.reading) return null;
   const { pool } = passportStore.readingOf(stored)!.settings;
-  return ZERO_ADDRESS.test(pool) || pool === SOLANA_NO_KEY ? null : pool;
+  return ZERO_ADDRESS.test(pool) || pool === SOLANA_SYSTEM_PROGRAM ? null : pool;
 }
 
 /** Solana rows only: an EVM row has no pool program, so its published row carries no such key. */

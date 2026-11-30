@@ -1,6 +1,6 @@
 import {
   bySelector, ChainReadError, classifyParties, classifySolanaParties, confirmArrivals, createThrottle, dayOf, evaluateChecks, groupName, listLaneOnRamps, METHOD_VERSION, openChain, PARTY_ROLES,
-  passportCorrections, passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, readSolanaChain, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
+  passportCorrections, passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, readSolanaChain, SOLANA_SELECTOR, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
   type ArrivalItem, type ArrivalReading, type ArrivingRow, type ChainRef, type CheckResult, type CheckValue, type Correction, type DesignReason, type HttpDeps, type LaneOnRamps,
   type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type StoredReading,
   type WireChange, type WireOutcome, type WireUnitState,
@@ -48,7 +48,6 @@ const META = { mode: 'passport:mode', since: 'passport:since', evaluated: 'passp
 const VERIFIER_NAMES: Readonly<Record<string, Readonly<Record<string, string>>>> = directory.verifiers;
 const TOP_SETTINGS = ['administrator', 'pendingAdministrator', 'pool', 'poolType', 'hooks', 'allowedFinality'] as const satisfies readonly (keyof RawSettings)[];
 const LANE_SETTINGS = ['remoteToken', 'remotePools', 'outbound', 'inbound', 'fastOutbound', 'fastInbound', 'poolVerifiers', 'laneVerifiers'] as const satisfies readonly (keyof RawLane)[];
-const SOLANA_SELECTOR = '124615329519749607';
 const RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.rpc;
 
 /**
@@ -141,6 +140,8 @@ interface ReadableChain {
   ref: ChainRef;
   reader: ChainReader;
   state: passportStore.ChainState | undefined;
+  /** Every chain the chains table holds, as chainsToRead loaded them. */
+  refs: ReadonlyMap<string, ChainRef>;
 }
 
 /** With PASSPORT_SOLANA dry, Solana's state comes from and goes to the archive (KTD5); every other chain's from passport_chains. */
@@ -158,7 +159,7 @@ async function chainsToRead(c: RunContext, today: string, solana: SolanaMode, dr
     const ref = refs.get(selector);
     if (ref === undefined) return [];
     const access = chainAccess(ref, solana !== 'off');
-    return access.design === null ? [{ ref, reader: access.reader }] : [];
+    return access.design === null ? [{ ref, reader: access.reader, refs }] : [];
   });
   const states = await passportStore.chainStates(db, candidates.filter((ch) => !inDryState(ch, dry)).map((ch) => ch.ref.selector));
   return candidates
@@ -251,9 +252,8 @@ async function readEvmChain(deps: HttpDeps, reader: Extract<ChainReader, { famil
  * Solana, one snapshot per account batch (KTD8); its lanes are the chain configs found for every other chain the chains
  * table holds (KTD11). Null for a reading dated before today. Squads vault matches are cached in meta (KTD9).
  */
-async function readSolana(c: RunContext, deps: HttpDeps, reader: Extract<ChainReader, { family: 'solana' }>, { tokens, today }: ReadInput): Promise<ChainReading | null> {
-  const refs = await store.chainRefs(c.env.DB);
-  const remoteChains = [...refs.values()].filter((ref) => ref.selector !== SOLANA_SELECTOR).map((ref) => ({ selector: ref.selector, family: ref.family }));
+async function readSolana(c: RunContext, deps: HttpDeps, reader: Extract<ChainReader, { family: 'solana' }>, { chain, tokens, today }: ReadInput): Promise<ChainReading | null> {
+  const remoteChains = [...chain.refs.values()].filter((ref) => ref.selector !== SOLANA_SELECTOR).map((ref) => ({ selector: ref.selector, family: ref.family }));
   const reading = await readSolanaChain(deps, reader.rpcUrl, { tokens, remoteChains });
   if (reading.readOn !== today) return null;
   const addresses = readRows(reading.readings).flatMap((r) => partyAddresses(r.settings));

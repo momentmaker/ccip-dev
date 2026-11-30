@@ -12,15 +12,15 @@ import {
   type PartyClassification,
   type TimelockRole,
 } from './passport-principals';
+import { SOLANA_SYSTEM_PROGRAM } from './solana-accounts';
 import { findProgramAddress, isOnCurve, pubkeyBytes } from './solana-pda';
-import { getMultipleAccounts, getSignaturesForAddress, getTransaction, type SolanaAccount } from './solana-rpc';
+import { getAccountsBatched, getSignaturesForAddress, getTransaction, type SolanaAccount } from './solana-rpc';
 
 export const SQUADS_V4 = 'SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf';
 export const CHAINLINK_TIMELOCK = 'DoajfR5tK24xVw51fWcawUZWhAXD8yrBJVacc13neVQA';
 export const CHAINLINK_ACCESS_CONTROLLER = '6KsN58MTnRQ8FfPaXHiFPPFGDRioikj9CdPvPxZJdCjb';
 export const CHAINLINK_MCM = '5vNJx78mz7KVMjhuipyr9jKBKcMrKYGdjGkgE4LUmjKk';
 
-const SYSTEM_PROGRAM = '11111111111111111111111111111111';
 const TOKEN_PROGRAMS: ReadonlySet<string> = new Set(['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb']);
 
 /**
@@ -41,7 +41,6 @@ const MCM_IDS = [
   'wLO5Ikt6WKVRV5uRLtYc2jUgFrb5CDzL',
 ];
 
-const ACCOUNTS_PER_CALL = 100;
 const SPL_MULTISIG_BYTES = 355;
 const SPL_MAX_SIGNERS = 11;
 const ACCESS_LIST_SLOTS = 64;
@@ -112,13 +111,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) => bytesToHex(a) === bytesToHex
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 async function readAccounts(ctx: Context, keys: readonly string[]): Promise<Map<string, SolanaAccount | null>> {
-  const found = new Map<string, SolanaAccount | null>();
-  for (let i = 0; i < keys.length; i += ACCOUNTS_PER_CALL) {
-    const batch = keys.slice(i, i + ACCOUNTS_PER_CALL);
-    const { accounts } = await getMultipleAccounts(ctx.deps, ctx.endpoints.rpcUrl, batch);
-    batch.forEach((key, n) => found.set(key, accounts[n] ?? null));
-  }
-  return found;
+  const { accounts } = await getAccountsBatched(ctx.deps, ctx.endpoints.rpcUrl, keys);
+  return new Map(keys.map((key, n) => [key, accounts[n]!]));
 }
 
 /** SPL Token's Multisig: m, n, is_initialized, then eleven signer slots. */
@@ -162,7 +156,7 @@ const isSquadsMultisig = (account: SolanaAccount | null | undefined): account is
 /** A config authority other than the default key can change the members and threshold on its own. */
 function squadsIdentity(multisig: string, account: SolanaAccount): Identity {
   const { configAuthority, threshold, voters } = decodeSquads(account.data);
-  if (configAuthority !== SYSTEM_PROGRAM) return unidentified(`a Squads multisig ${multisig} whose config authority ${configAuthority} can change its members alone`);
+  if (configAuthority !== SOLANA_SYSTEM_PROGRAM) return unidentified(`a Squads multisig ${multisig} whose config authority ${configAuthority} can change its members alone`);
   if (threshold < 1 || threshold > voters) return unidentified(`a Squads multisig ${multisig} whose threshold ${threshold} does not fit its ${voters} voting members`);
   return { kind: 'squads', signers: threshold, multisig: { threshold, members: voters } };
 }
@@ -207,12 +201,12 @@ function mcmsIdentity(signer: Signer, account: SolanaAccount | null | undefined)
   try {
     const c = accountCursor(account.data, 'MultisigConfig');
     c.u64();
-    const id = new Uint8Array(Array.from({ length: 32 }, () => c.u8()));
+    const id = c.fixed(32);
     if (!sameBytes(id, signer.id)) return unidentified(`an MCM config ${signer.config} holding another multisig id`);
     c.skip(64);
     const quorums = Array.from({ length: MCMS_GROUPS }, () => c.u8());
     const parents = Array.from({ length: MCMS_GROUPS }, () => c.u8());
-    const list = Array.from({ length: c.u32() }, () => ({ address: `0x${bytesToHex(Uint8Array.from(Array.from({ length: 20 }, () => c.u8())))}`, index: c.u8(), group: c.u8() }));
+    const list = Array.from({ length: c.u32() }, () => ({ address: `0x${bytesToHex(c.fixed(20))}`, index: c.u8(), group: c.u8() }));
     const fewest = mcmsFewestSigners({ signers: list, quorums, parents });
     if (fewest === null) return unidentified('an MCMS whose configuration fails the checks its own set_config applies');
     return { kind: 'mcms', signers: fewest, mcms: { rootQuorum: quorums[0]!, signers: list.length } };
@@ -231,7 +225,7 @@ interface TimelockConfig {
 /** The timelock Config (zero-copy): timelock id, owner, proposed owner, the four role lists, then min_delay. */
 function decodeTimelockConfig(signer: Signer, data: Uint8Array): TimelockConfig {
   const c = accountCursor(data, 'Config');
-  const id = new Uint8Array(Array.from({ length: 32 }, () => c.u8()));
+  const id = c.fixed(32);
   if (!sameBytes(id, signer.id)) throw new Error(`config ${signer.config} holds another timelock id`);
   const owner = c.pubkey();
   c.pubkey();
@@ -298,7 +292,7 @@ async function identifyAll(ctx: Context, addresses: readonly string[], known: Ma
     const account = accounts.get(address) ?? null;
     if (account !== null && TOKEN_PROGRAMS.has(account.owner) && account.data.length === SPL_MULTISIG_BYTES) known.set(address, splMultisig(account.data));
     else if (account !== null && account.owner === SQUADS_V4) known.set(address, unidentified('a Squads account, which acts only through its vaults'));
-    else if (account !== null && account.owner !== SYSTEM_PROGRAM) known.set(address, unidentified(`an account owned by the program ${account.owner}`));
+    else if (account !== null && account.owner !== SOLANA_SYSTEM_PROGRAM) known.set(address, unidentified(`an account owned by the program ${account.owner}`));
     else if (isOnCurve(pubkeyBytes(address))) known.set(address, { kind: 'wallet', signers: 1 });
     else offCurve.push(address);
   }
@@ -314,7 +308,7 @@ async function identifyAll(ctx: Context, addresses: readonly string[], known: Ma
 }
 
 function resolve(address: string, level: number, above: readonly string[], known: Map<string, Identity>): PartyClassification {
-  if (address === SYSTEM_PROGRAM) return { kind: 'absent', signers: null };
+  if (address === SOLANA_SYSTEM_PROGRAM) return { kind: 'absent', signers: null };
   const identity = known.get(address);
   if (identity === undefined) throw new Error(`party ${address} was not read`);
   if (identity.kind !== 'timelock') return identity;
@@ -344,7 +338,7 @@ export async function classifySolanaParties(
   const known = new Map<string, Identity>();
   let frontier = parties;
   for (let level = 1; level <= TIMELOCK_DEPTH && frontier.length > 0; level++) {
-    const fresh = [...new Set(frontier)].filter((a) => a !== SYSTEM_PROGRAM && !known.has(a));
+    const fresh = [...new Set(frontier)].filter((a) => a !== SOLANA_SYSTEM_PROGRAM && !known.has(a));
     await identifyAll(ctx, fresh, known);
     frontier = fresh.flatMap((address) => {
       const identity = known.get(address)!;

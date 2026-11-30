@@ -1,8 +1,8 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { bySelector, canonicalHex } from './addresses';
 import { base58Encode } from './base58';
 import { ChainReadError, READ_DEFAULTS } from './evm-read';
 import type { HttpDeps } from './http';
-import { bySelector } from './passport-checks';
 import type { Party, PoolType, PoolVerifiers, RateLimit, RawLane, RawSettings, Readable, RowReading, SOLANA_POOL_TYPES } from './passport-read';
 import {
   chainConfigAddress,
@@ -22,6 +22,7 @@ import {
   SOLANA_LOCK_RELEASE_POOL,
   SOLANA_LOMBARD_POOL,
   SOLANA_ROUTER,
+  SOLANA_SYSTEM_PROGRAM,
   SolanaDecodeError,
   tokenAdminRegistryAddress,
   type ChainConfig,
@@ -31,15 +32,12 @@ import {
   type RateLimitBucket,
   type TokenAdminRegistry,
 } from './solana-accounts';
-import { getBlockTime, getGenesisHash, getMultipleAccounts, type DataSlice, type SolanaAccount } from './solana-rpc';
+import { getAccountsBatched, getBlockTime, getGenesisHash, type DataSlice, type SolanaAccount } from './solana-rpc';
 import { dayOf } from './time';
 
 export const SOLANA_MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
 
-const BATCH = 100;
 const PROGRAM_DATA_HEADER: DataSlice = { offset: 0, length: 45 };
-const NO_KEY = '11111111111111111111111111111111';
-const PADDED_EVM = /^0x0{24}[0-9a-f]{40}$/;
 
 const PROGRAM_POOL_TYPES: Readonly<Record<string, (typeof SOLANA_POOL_TYPES)[number]>> = {
   [SOLANA_BURN_MINT_POOL]: 'BurnMint',
@@ -89,13 +87,9 @@ class Accounts {
 
   async fetch(keys: readonly string[], dataSlice?: DataSlice): Promise<void> {
     const wanted = [...new Set(keys)].filter((k) => !this.accounts.has(k));
-    for (let i = 0; i < wanted.length; i += BATCH) {
-      const batch = wanted.slice(i, i + BATCH);
-      const read = await nodeStep(this.rpcUrl, 'getMultipleAccounts', () => getMultipleAccounts(this.deps, this.rpcUrl, batch, dataSlice));
-      if (read.accounts.length !== batch.length) throw new ChainReadError('endpoint', `${this.rpcUrl}: getMultipleAccounts answered ${read.accounts.length} accounts for ${batch.length} keys`);
-      batch.forEach((key, j) => this.accounts.set(key, read.accounts[j]!));
-      this.lowestSlot = Math.min(this.lowestSlot ?? read.slot, read.slot);
-    }
+    const read = await nodeStep(this.rpcUrl, 'getMultipleAccounts', () => getAccountsBatched(this.deps, this.rpcUrl, wanted, dataSlice));
+    wanted.forEach((key, j) => this.accounts.set(key, read.accounts[j]!));
+    if (read.slot !== null) this.lowestSlot = Math.min(this.lowestSlot ?? read.slot, read.slot);
   }
 
   get(key: string): SolanaAccount | null {
@@ -129,14 +123,21 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 function remoteAddress(family: string, bytes: Uint8Array): string {
   if (family === 'SVM' && bytes.length === 32) return base58Encode(bytes);
   const hex = `0x${bytesToHex(bytes)}`;
-  return family === 'EVM' && PADDED_EVM.test(hex) ? `0x${hex.slice(26)}` : hex;
+  return family === 'EVM' ? canonicalHex(hex) : hex;
 }
 
-const keyParty = (key: string): Party => (key === NO_KEY ? { state: 'absent' } : { state: 'address', address: key });
+const keyParty = (key: string): Party => (key === SOLANA_SYSTEM_PROGRAM ? { state: 'absent' } : { state: 'address', address: key });
 const rateLimit = (bucket: RateLimitBucket): Readable<RateLimit> => ({ value: { isEnabled: bucket.isEnabled, capacity: String(bucket.capacity), rate: String(bucket.rate) } });
 const DISABLED: Readable<RateLimit> = { value: { isEnabled: false, capacity: '0', rate: '0' } };
 const noPool = { reason: 'no pool set' } as const;
 const noPoolParty: Party = { state: 'missing', reason: 'no pool set' };
+
+/** A lane's three chain-config PDAs. */
+interface LaneKeys {
+  config: string;
+  v2: string;
+  override: string;
+}
 
 /** One mint's accounts as the reading's stages find them. */
 interface Row {
@@ -144,6 +145,8 @@ interface Row {
   registryAddress: string | null;
   registry: TokenAdminRegistry | null;
   table: LookupTable | null;
+  /** Each remote chain's lane PDAs under the pool's program, once the lookup table decodes. */
+  laneKeys: Map<string, LaneKeys> | null;
 }
 
 interface Lane {
@@ -184,9 +187,8 @@ function rawLane(lane: Lane): RawLane {
 }
 
 /** KTD2: the program's upgrade authority; a frozen program has none, and a program whose loader accounts do not read is unknown. */
-function upgradeAuthority(accounts: Accounts, program: string): Party {
+function upgradeAuthority(accounts: Accounts, program: string, programData: string): Party {
   const unknown: Party = { state: 'unanswered', reason: 'proxy status unknown' };
-  const programData = programDataAddress(program);
   const programAccount = accounts.get(program);
   const dataAccount = accounts.get(programData);
   if (programAccount === null || dataAccount === null) return unknown;
@@ -199,16 +201,19 @@ function upgradeAuthority(accounts: Accounts, program: string): Party {
 interface ReadContext {
   accounts: Accounts;
   remoteChains: SolanaChainInput['remoteChains'];
+  /** Each pool program's ProgramData address. */
+  programData: ReadonlyMap<string, string>;
 }
 
-function laneAccounts(ctx: ReadContext, program: string, mint: string): Lane[] | null {
+function laneAccounts(ctx: ReadContext, program: string, laneKeys: ReadonlyMap<string, LaneKeys>): Lane[] | null {
   const lanes: Lane[] = [];
   for (const { selector, family } of ctx.remoteChains) {
-    const account = ctx.accounts.get(chainConfigAddress(program, mint, selector));
+    const keys = laneKeys.get(selector)!;
+    const account = ctx.accounts.get(keys.config);
     if (account === null) continue;
     const config = decoded(() => decodeChainConfig(account.data, program));
-    const v2Account = ctx.accounts.get(chainConfigV2Address(program, mint, selector));
-    const overrideAccount = ctx.accounts.get(chainConfigOverrideAddress(program, mint, selector));
+    const v2Account = ctx.accounts.get(keys.v2);
+    const overrideAccount = ctx.accounts.get(keys.override);
     const v2 = v2Account === null ? null : decoded(() => decodeChainConfigV2(v2Account.data, program));
     const override = overrideAccount === null ? null : decoded(() => decodeChainConfigOverride(overrideAccount.data));
     if (config === null || (v2Account !== null && v2 === null) || (overrideAccount !== null && override === null)) return null;
@@ -231,20 +236,20 @@ function readRow(ctx: ReadContext, row: Row): RowReading {
   const registryAccount = ctx.accounts.get(row.registryAddress);
   const registry = row.registry;
   if (registryAccount !== null && registry === null) return unread(`TokenAdminRegistry ${row.registryAddress} of ${mint} does not decode`);
-  const base = { token: mint, administrator: registry?.administrator ?? NO_KEY, pendingAdministrator: registry?.pendingAdministrator ?? NO_KEY };
+  const base = { token: mint, administrator: registry?.administrator ?? SOLANA_SYSTEM_PROGRAM, pendingAdministrator: registry?.pendingAdministrator ?? SOLANA_SYSTEM_PROGRAM };
   const registryAdministrator = keyParty(base.administrator);
   if (registry === null || registry.lookupTable === null) {
     const parties = { poolOwner: noPoolParty, registryAdministrator, rateLimitAdmin: noPoolParty, hooksOwner: noPoolParty, proxyAdmin: noPoolParty };
-    return { token: mint, status: 'read', settings: { ...base, pool: NO_KEY, poolType: noPool, parties, hooks: noPool, allowedFinality: noPool, lanes: noPool } };
+    return { token: mint, status: 'read', settings: { ...base, pool: SOLANA_SYSTEM_PROGRAM, poolType: noPool, parties, hooks: noPool, allowedFinality: noPool, lanes: noPool } };
   }
   const table = row.table;
   if (table === null) return unread(`lookup table ${registry.lookupTable} of ${mint} is missing or does not decode`);
 
   const program = table.poolProgram;
-  const proxyAdmin = upgradeAuthority(ctx.accounts, program);
+  const proxyAdmin = upgradeAuthority(ctx.accounts, program, ctx.programData.get(program)!);
   const stateAccount = ctx.accounts.get(table.poolState);
   const state = stateAccount === null ? null : decoded(() => decodePoolState(stateAccount.data));
-  const lanes = state === null ? null : laneAccounts(ctx, program, mint);
+  const lanes = state === null ? null : laneAccounts(ctx, program, row.laneKeys!);
   const pool = { pool: table.poolState, poolProgram: program };
   const hooksOwner: Party = { state: 'absent' };
 
@@ -276,8 +281,7 @@ export async function readSolanaChain(deps: HttpDeps, rpcUrl: string, input: Sol
   if (genesis !== SOLANA_MAINNET_GENESIS) throw new ChainReadError('wrong-chain', `${rpcUrl} serves genesis ${genesis}, expected Solana mainnet's ${SOLANA_MAINNET_GENESIS}`);
 
   const accounts = new Accounts(deps, rpcUrl);
-  const ctx: ReadContext = { accounts, remoteChains: input.remoteChains };
-  const rows: Row[] = input.tokens.map((mint) => ({ mint, registryAddress: derived(() => tokenAdminRegistryAddress(mint)), registry: null, table: null }));
+  const rows: Row[] = input.tokens.map((mint) => ({ mint, registryAddress: derived(() => tokenAdminRegistryAddress(mint)), registry: null, table: null, laneKeys: null }));
 
   await accounts.fetch(rows.flatMap((r) => (r.registryAddress === null ? [] : [r.registryAddress])));
   for (const row of rows) {
@@ -294,14 +298,20 @@ export async function readSolanaChain(deps: HttpDeps, rpcUrl: string, input: Sol
 
   const pools = rows.filter((r): r is Row & { table: LookupTable } => r.table !== null);
   const programs = [...new Set(pools.map((r) => r.table.poolProgram))];
+  const programData = new Map(programs.map((program) => [program, programDataAddress(program)]));
   await accounts.fetch([...pools.map((r) => r.table.poolState), ...programs]);
-  await accounts.fetch(programs.map(programDataAddress), PROGRAM_DATA_HEADER);
+  await accounts.fetch([...programData.values()], PROGRAM_DATA_HEADER);
 
-  const configKey = (r: Row & { table: LookupTable }, selector: string) => chainConfigAddress(r.table.poolProgram, r.mint, selector);
-  await accounts.fetch(pools.flatMap((r) => input.remoteChains.map((c) => configKey(r, c.selector))));
-  await accounts.fetch(pools.flatMap((r) => input.remoteChains
-    .filter((c) => accounts.get(configKey(r, c.selector)) !== null)
-    .flatMap((c) => [chainConfigV2Address(r.table.poolProgram, r.mint, c.selector), chainConfigOverrideAddress(r.table.poolProgram, r.mint, c.selector)])));
+  for (const row of pools) {
+    const program = row.table.poolProgram;
+    row.laneKeys = new Map(input.remoteChains.map(({ selector }) => [selector, {
+      config: chainConfigAddress(program, row.mint, selector),
+      v2: chainConfigV2Address(program, row.mint, selector),
+      override: chainConfigOverrideAddress(program, row.mint, selector),
+    }]));
+  }
+  await accounts.fetch(pools.flatMap((r) => [...r.laneKeys!.values()].map((k) => k.config)));
+  await accounts.fetch(pools.flatMap((r) => [...r.laneKeys!.values()].filter((k) => accounts.get(k.config) !== null).flatMap((k) => [k.v2, k.override])));
 
   if (accounts.lowestSlot === null) await accounts.fetch([SOLANA_ROUTER]);
   const slot = accounts.lowestSlot!;
@@ -309,5 +319,6 @@ export async function readSolanaChain(deps: HttpDeps, rpcUrl: string, input: Sol
   const ageS = deps.clock() / 1000 - timestamp;
   if (ageS > maxAgeS) throw new ChainReadError('stale-node', `${rpcUrl} read Solana at slot ${slot}, ${Math.round(ageS)} s old, over the ${maxAgeS} s limit`);
 
+  const ctx: ReadContext = { accounts, remoteChains: input.remoteChains, programData };
   return { slot, timestamp, readOn: dayOf(new Date(timestamp * 1000)), readings: rows.map((row) => readRow(ctx, row)) };
 }

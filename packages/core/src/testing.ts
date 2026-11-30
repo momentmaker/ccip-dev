@@ -10,6 +10,7 @@ import type { SenderChain, SenderRow } from './senders';
 import type { DailyBreakdown, DailyTotals, PriceInfo } from './types';
 import type { RosterFile } from './roster';
 import { PEG_POOL } from './peg';
+import { SOLANA_MAINNET_GENESIS } from './passport-read-solana';
 import { decodePegReading, pegLiveBody } from './peg-live';
 import { MULTICALL3 } from './evm-abi';
 
@@ -582,8 +583,6 @@ export function solanaFixtureAccounts(fixture: SolanaPoolFixture): Record<string
   return Object.fromEntries(accounts.filter((a): a is RecordedSolanaAccount => a !== null).map((a) => [a.address, a]));
 }
 
-export const SOLANA_MAINNET_GENESIS_HASH = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d';
-
 export interface FakeSolanaNodeOptions {
   /** Mainnet's when left out. */
   genesisHash?: string;
@@ -608,7 +607,7 @@ export function fakeSolanaNode(opts: FakeSolanaNodeOptions): FakeSolanaNode {
     const result = (value: unknown) => jsonResponse({ jsonrpc: '2.0', id: body.id, result: value });
     switch (body.method) {
       case 'getGenesisHash':
-        return result(opts.genesisHash ?? SOLANA_MAINNET_GENESIS_HASH);
+        return result(opts.genesisHash ?? SOLANA_MAINNET_GENESIS);
       case 'getBlockTime':
         return result(opts.blockTime);
       case 'getMultipleAccounts': {

@@ -7,12 +7,15 @@ import {
   chainConfigV2Address,
   decodeLookupTable,
   decodeTokenAdminRegistry,
+  getAccountsBatched,
   getMultipleAccounts,
   isRevert,
+  MAX_ACCOUNTS_PER_CALL,
   MULTICALL3,
   openChain,
   programDataAddress,
   readPassportChain,
+  SOLANA_SELECTOR,
   tokenAdminRegistryAddress,
   type HttpDeps,
   type RowReading,
@@ -26,8 +29,6 @@ const SOLANA_FIXTURE_DIR = path.join(ROOT, 'packages/core/test/fixtures/passport
 const LANES_URL = 'https://api.ccip.chain.link/v2/lanes';
 const CHAINS_URL = 'https://api.ccip.chain.link/v2/chains?environment=mainnet';
 const SOLANA = 'solana-mainnet';
-const SOLANA_SELECTOR = '124615329519749607';
-const SOLANA_BATCH = 100;
 const PROGRAM_DATA_HEADER_BYTES = 45;
 const USAGE = 'usage: pnpm passport:record <chain name from config/endpoints.json> <token address or Solana mint> <fixture name> [Solana RPC URL, by default the endpoints entry]';
 
@@ -109,16 +110,12 @@ async function recordSolana(rpcUrl: string, mint: string, name: string): Promise
   const table = decodeLookupTable(dataOf((await read([registry.lookupTable]))[0], 'lookup table'));
 
   const selectors = (await getJson<ChainsAnswer>(CHAINS_URL)).chains.map((c) => c.chainSelector).filter((s) => s !== SOLANA_SELECTOR);
-  const lanes: string[] = [];
-  for (let i = 0; i < selectors.length; i += SOLANA_BATCH) {
-    const batch = selectors.slice(i, i + SOLANA_BATCH);
-    const accounts = await read(batch.map((s) => chainConfigAddress(table.poolProgram, mint, s)));
-    lanes.push(...batch.filter((_, j) => accounts[j] !== null));
-  }
+  const configs = await getAccountsBatched(deps, rpcUrl, selectors.map((s) => chainConfigAddress(table.poolProgram, mint, s)));
+  const lanes = selectors.filter((_, j) => configs.accounts[j] !== null);
 
   const laneKeys = lanes.flatMap((s) => [chainConfigAddress(table.poolProgram, mint, s), chainConfigV2Address(table.poolProgram, mint, s), chainConfigOverrideAddress(table.poolProgram, mint, s)]);
   const keys = [registryAddress, registry.lookupTable, table.poolState, table.poolProgram, programDataAddress(table.poolProgram), ...laneKeys];
-  if (keys.length > SOLANA_BATCH) throw new Error(`${mint}: ${keys.length} accounts do not fit one getMultipleAccounts call of ${SOLANA_BATCH}`);
+  if (keys.length > MAX_ACCOUNTS_PER_CALL) throw new Error(`${mint}: ${keys.length} accounts do not fit one getMultipleAccounts call of ${MAX_ACCOUNTS_PER_CALL}`);
   const snapshot = await getMultipleAccounts(deps, rpcUrl, keys);
   const at = (i: number, keepBytes?: number) => recordAccount(keys[i]!, snapshot.accounts[i]!, keepBytes);
 

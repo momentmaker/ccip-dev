@@ -430,7 +430,9 @@ export interface SolanaDryState {
   rows: SolanaDryRow[];
 }
 
-export const SOLANA_DRY_STATE_PREFIX = 'passport-solana-dry/state/';
+/** With PASSPORT_SOLANA dry, everything the Solana dry run writes goes to ARCHIVE under this prefix (KTD5). */
+export const SOLANA_DRY_PREFIX = 'passport-solana-dry/';
+export const SOLANA_DRY_STATE_PREFIX = `${SOLANA_DRY_PREFIX}state/`;
 const solanaDryKey = (day: string) => `${SOLANA_DRY_STATE_PREFIX}${day}.json`;
 
 async function readSolanaDry(bucket: R2Bucket, day: string): Promise<SolanaDryState | null> {

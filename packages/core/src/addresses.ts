@@ -6,7 +6,7 @@ const PADDED_EVM = /^0x0{24}[0-9a-f]{40}$/;
 const isHex = (address: string) => /^0x/i.test(address);
 
 /** EVM hex lowercase; a left-padded 32-byte EVM address cut to its 20 bytes. */
-function canonicalHex(address: string): string {
+export function canonicalHex(address: string): string {
   const hex = address.toLowerCase();
   return PADDED_EVM.test(hex) ? `0x${hex.slice(26)}` : hex;
 }
@@ -18,6 +18,9 @@ function base58AsHex(address: string): string | null {
     return null;
   }
 }
+
+/** Chain selectors in numeric order. */
+export const bySelector = (a: string, b: string): number => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0);
 
 /** The form a party classification or verifier name is keyed by (KTD3): lowercase hex on EVM, exact base58 on Solana. */
 export const addressKey = (address: string): string => (isHex(address) ? address.toLowerCase() : address);

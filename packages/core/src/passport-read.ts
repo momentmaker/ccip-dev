@@ -1,6 +1,6 @@
 import { ABI_CAPS, addressWord, boolWord, decodeArray, decodeBytes, decodeBytesArray, decodeString, decodeTuple, decodeValue, encodeCall, uintWord, type EvmCall } from './evm-abi';
 import { readCalls, readStorage, type CallResult, type PinnedChain } from './evm-read';
-import { bySelector } from './passport-checks';
+import { bySelector } from './addresses';
 import type { HttpDeps } from './http';
 import { sanitize } from './normalize';
 

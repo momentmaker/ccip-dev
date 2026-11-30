@@ -9,7 +9,7 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHAINS_URL = 'https://data.ccip.dev/v1/chains.json';
-const USAGE = 'usage: pnpm passport:sample <directory holding the dry run\'s passport/<0-f>.json> [--seed <n>] [--state <Solana dry state file>] [--chains <file or URL>] [--endpoints <file>]';
+const USAGE = 'usage: pnpm passport:sample <directory holding the dry run\'s passport/<0-f>.json> [--seed <n>] [--chains <file or URL>] [--endpoints <file>]';
 
 export interface SampleOptions {
   /** The directory the dry run's files were downloaded to; it holds passport/<0-f>.json. */
@@ -19,8 +19,6 @@ export interface SampleOptions {
   chains: string;
   /** A file with an `explorer` map of chain name to explorer base URL, as config/endpoints.json. */
   endpoints: string;
-  /** The Solana dry run's `passport-solana-dry/state/<day>.json`: each Solana row's pool program, which the shards do not carry. */
-  state?: string;
 }
 
 type SingleKey = NonNullable<PassportChainRow['single_key']>;
@@ -30,8 +28,6 @@ interface Names {
   chain: (selector: string) => string;
   solana: (selector: string) => boolean;
   link: (selector: string, address: string | null) => string;
-  /** The pool program of a read Solana row, by mint. */
-  poolProgram: (mint: string) => string | undefined;
 }
 
 /**
@@ -42,7 +38,7 @@ interface Names {
 export async function passportSample(options: SampleOptions): Promise<string> {
   const { day, tokens } = await readShards(options.dir);
   const names = await chainNames(options);
-  requirePoolPrograms(tokens, names, options.state);
+  requirePoolPrograms(tokens, names);
   const sample = drawSample(tokens, options.seed, names);
   return [
     `# Passport hand check: dry run of ${day}, seed ${options.seed}`,
@@ -79,29 +75,14 @@ async function chainNames(options: SampleOptions): Promise<Names> {
     const base = explorers[chain(selector)]?.replace(/\/$/, '');
     return base === undefined ? `\`${address}\`` : `[${address}](${base}/${solana(selector) ? 'account' : 'address'}/${address})`;
   };
-  const programs = options.state === undefined ? new Map<string, string>() : await poolPrograms(options.state);
-  return { chain, solana, link, poolProgram: (mint) => programs.get(mint) };
+  return { chain, solana, link };
 }
-
-async function poolPrograms(file: string): Promise<Map<string, string>> {
-  const state = JSON.parse(await readFile(file, 'utf8')) as { rows?: { address?: unknown; reading?: { settings?: { poolProgram?: unknown } } }[] };
-  if (!Array.isArray(state.rows)) throw new Error(`${file} is not a Solana dry state file: it has no rows`);
-  return new Map(state.rows.flatMap((r) => {
-    const program = r.reading?.settings?.poolProgram;
-    return typeof r.address === 'string' && typeof program === 'string' ? [[r.address, program] as const] : [];
-  }));
-}
-
-/** The published pool program, or the state file's for archives written before rows carried it. */
-const programOf = (row: PassportChainRow, names: Names): string | undefined => row.pool_program ?? names.poolProgram(row.address);
 
 /** A Solana row with a pool needs its pool program to list the accounts to check; without it the hand check would miss them. */
-function requirePoolPrograms(tokens: readonly PassportToken[], names: Names, state: string | undefined): void {
-  const missing = tokens.flatMap((t) => t.rows).filter((r) => names.solana(r.chain) && r.pool !== null && programOf(r, names) === undefined);
+function requirePoolPrograms(tokens: readonly PassportToken[], names: Names): void {
+  const missing = tokens.flatMap((t) => t.rows).filter((r) => names.solana(r.chain) && r.pool !== null && r.pool_program === undefined);
   if (missing.length === 0) return;
-  const mints = missing.map((r) => r.address).join(', ');
-  if (state === undefined) throw new Error(`Solana rows were read (${mints}); pass the Solana dry state file with --state\n${USAGE}`);
-  throw new Error(`${state} has no pool program for the Solana rows ${mints}; download the state file of the same day as the shards`);
+  throw new Error(`the Solana rows ${missing.map((r) => r.address).join(', ')} have a pool but no pool_program; the shards must come from a dry run that publishes pool_program`);
 }
 
 /** The pool version's major and minor, as the reader takes it from typeAndVersion(): `1.6.x-dev` is 1.6. */
@@ -245,7 +226,7 @@ function laneLines(row: PassportChainRow, lane: PassportLane, token: PassportTok
 /** The accounts a Solana row's reading came from, to open on the explorer: the reader derives each the same way. */
 function solanaAccountLines(row: PassportChainRow, names: Names): string[] {
   if (!names.solana(row.chain) || row.pool === null) return [];
-  const program = programOf(row, names)!;
+  const program = row.pool_program!;
   const link = (address: string) => names.link(row.chain, address);
   return [
     '- Accounts to check:',
@@ -296,13 +277,11 @@ function parseArgs(argv: readonly string[]): SampleOptions {
   };
   const seed = Number(flag('--seed') ?? '1');
   if (!Number.isInteger(seed)) throw new Error(`--seed must be an integer\n${USAGE}`);
-  const state = flag('--state');
   return {
     dir: path.resolve(dir),
     seed,
     chains: flag('--chains') ?? CHAINS_URL,
     endpoints: flag('--endpoints') ?? path.join(ROOT, 'config/endpoints.json'),
-    ...(state === undefined ? {} : { state: path.resolve(state) }),
   };
 }
 

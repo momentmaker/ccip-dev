@@ -47,6 +47,12 @@ export class BorshCursor {
     return value === 1;
   }
 
+  /** `length` raw bytes, as a copy. */
+  fixed(length: number): Uint8Array {
+    const start = this.take(length);
+    return this.data.slice(start, start + length);
+  }
+
   pubkey(): string {
     const start = this.take(32);
     return base58Encode(this.data.subarray(start, start + 32));

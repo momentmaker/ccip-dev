@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chainConfigAddress, programDataAddress, SOLANA_BURN_MINT_POOL, SOLANA_LOCK_RELEASE_POOL, tokenAdminRegistryAddress } from '@ccip-dev/core';
@@ -149,6 +149,7 @@ function solanaRow(spec: SolanaSpec): PassportChainRow {
     chain: SOL,
     address: spec.mint,
     pool: spec.mint === SOL_BM.mint ? 'Gu68eAsbBJ3P2AF7UcS7nLJ6EcXzbxNoY2V7q3RKXWG8' : SOLANA_WALLET,
+    pool_program: spec.program,
     read_on: DAY,
     delisted_on: null,
     unreadable: null,
@@ -171,7 +172,6 @@ function solanaRow(spec: SolanaSpec): PassportChainRow {
 const SOL_BM: SolanaSpec = { mint: 'LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L', program: SOLANA_BURN_MINT_POOL, poolType: 'BurnMint 1.6', kinds: ['wallet', 'squads', 'absent', 'timelock'] };
 const SOL_LR: SolanaSpec = { mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', program: SOLANA_LOCK_RELEASE_POOL, poolType: 'LockRelease 1.6', kinds: ['wallet', 'absent'] };
 const SOL_OWN: SolanaSpec = { mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', program: OWN_PROGRAM, poolType: 'OwnProgram 1.6', kinds: ['spl-multisig', 'unidentified', 'absent'] };
-const SOLANA_SPECS = [SOL_BM, SOL_LR, SOL_OWN];
 const solEth = { chain: ETH, address: addr(201) };
 const solSide = { chain: SOL, address: SOL_BM.mint };
 
@@ -184,13 +184,6 @@ const SOLANA_TOKENS: PassportToken[] = [
   token(202, [solanaRow({ ...SOL_LR, lanes: [rateLane({ chain: SOL, address: SOL_LR.mint }, ETH, 'flagged', 'limit-off')] })]),
   token(203, [solanaRow({ ...SOL_OWN, lanes: [rateLane({ chain: SOL, address: SOL_OWN.mint }, BASE, 'flagged', 'limit-off')] })]),
 ];
-
-/** The dry run's state file as the Worker writes it; the sample takes only each row's pool program from it. */
-const solanaState = (specs: readonly SolanaSpec[]) => ({
-  day: DAY,
-  chain: null,
-  rows: specs.map((s) => ({ address: s.mint, reading: { readOn: DAY, settings: { token: s.mint, poolProgram: s.program }, parties: {} } })),
-});
 
 async function dryRun(tokens: readonly PassportToken[]): Promise<{ dir: string; chains: string; endpoints: string }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'passport-sample-'));
@@ -208,12 +201,7 @@ async function dryRun(tokens: readonly PassportToken[]): Promise<{ dir: string; 
   return { dir, chains, endpoints };
 }
 
-async function solanaDryRun(specs: readonly SolanaSpec[] = SOLANA_SPECS): Promise<{ dir: string; chains: string; endpoints: string; state: string }> {
-  const files = await dryRun(SOLANA_TOKENS);
-  const state = path.join(files.dir, 'state.json');
-  await writeFile(state, JSON.stringify(solanaState(specs)));
-  return { ...files, state };
-}
+const solanaDryRun = () => dryRun(SOLANA_TOKENS);
 
 const sampledIds = (text: string) => [...text.matchAll(/^## \d+\. .*`([^`]+)`$/gm)].map((m) => m[1]!);
 
@@ -292,26 +280,17 @@ describe('passport sample', () => {
       expect(await passportSample({ ...files, seed: 7 })).toBe(first);
     });
 
-    it('takes each Solana row\'s pool program from the published row when there is no state file', async () => {
-      // #given shards whose Solana rows carry pool_program
-      const files = await solanaDryRun();
-      const programs = new Map(SOLANA_SPECS.map((s) => [s.mint, s.program]));
-      for (const name of await readdir(path.join(files.dir, 'passport'))) {
-        const file = path.join(files.dir, 'passport', name);
-        const shard = JSON.parse(await readFile(file, 'utf8')) as { tokens: { rows: PassportChainRow[] }[] };
-        for (const row of shard.tokens.flatMap((t) => t.rows)) if (row.chain === SOL) row.pool_program = programs.get(row.address);
-        await writeFile(file, JSON.stringify(shard));
-      }
-      // #when
-      const sample = await passportSample({ ...files, state: undefined, seed: 1 });
-      // #then
+    it('takes an own-program Solana row\'s pool program from its published row', async () => {
+      const sample = await passportSample({ ...(await solanaDryRun()), seed: 1 });
       expect(sample).toContain(programDataAddress(SOL_OWN.program));
     });
 
-    it('stops when a read Solana row has no pool program in the state file', async () => {
-      const files = await solanaDryRun([SOL_BM, SOL_LR]);
-      await expect(passportSample({ ...files, seed: 1 })).rejects.toThrow(SOL_OWN.mint);
-      await expect(passportSample({ ...files, state: undefined, seed: 1 })).rejects.toThrow('--state');
+    it('stops, naming the row, when a read Solana row with a pool has no pool_program', async () => {
+      // #given shards where the own-program row was published without its pool program
+      const tokens = SOLANA_TOKENS.map((t) => ({ ...t, rows: t.rows.map((r) => (r.address === SOL_OWN.mint ? { ...r, pool_program: undefined } : r)) }));
+      // #when the sample is drawn
+      // #then it stops and names that row's mint
+      await expect(passportSample({ ...(await dryRun(tokens)), seed: 1 })).rejects.toThrow(SOL_OWN.mint);
     });
   });
 });

@@ -89,6 +89,28 @@ export async function getMultipleAccounts(deps: HttpDeps, rpcUrl: string, keys: 
   };
 }
 
+export const MAX_ACCOUNTS_PER_CALL = 100;
+
+/** Accounts from batched calls, in key order; `slot` is the lowest batch's slot, null when there were no keys. */
+export interface BatchedSolanaAccounts {
+  slot: number | null;
+  accounts: (SolanaAccount | null)[];
+}
+
+/** Any number of accounts, read one getMultipleAccounts call of up to 100 keys at a time, in order; a call answering the wrong count fails the chain. */
+export async function getAccountsBatched(deps: HttpDeps, rpcUrl: string, keys: readonly string[], dataSlice?: DataSlice): Promise<BatchedSolanaAccounts> {
+  const accounts: (SolanaAccount | null)[] = [];
+  let slot: number | null = null;
+  for (let i = 0; i < keys.length; i += MAX_ACCOUNTS_PER_CALL) {
+    const batch = keys.slice(i, i + MAX_ACCOUNTS_PER_CALL);
+    const read = await getMultipleAccounts(deps, rpcUrl, batch, dataSlice);
+    if (read.accounts.length !== batch.length) throw new ChainReadError('endpoint', `${rpcUrl}: getMultipleAccounts answered ${read.accounts.length} accounts for ${batch.length} keys`);
+    accounts.push(...read.accounts);
+    slot = Math.min(slot ?? read.slot, read.slot);
+  }
+  return { slot, accounts };
+}
+
 /** The unix time of a slot's block; a node holding no time for it fails the chain, as the reading cannot be dated. */
 export async function getBlockTime(deps: HttpDeps, rpcUrl: string, slot: number): Promise<number> {
   const time = await call(deps, rpcUrl, 'getBlockTime', [slot], z.number().int().nullable());

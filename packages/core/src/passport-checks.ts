@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import { addressKey, sameAddress } from './addresses';
+import { addressKey, bySelector, sameAddress } from './addresses';
 import { sanitize } from './normalize';
 import { METHOD_VERSION, type PartyClassification, type PartyKind } from './passport-principals';
 import type { Parties, PoolVerifiers, RateLimit, RawLane, RawSettings, Readable } from './passport-read';
@@ -206,8 +206,6 @@ export const PARTY_ROLES = ['poolOwner', 'registryAdministrator', 'rateLimitAdmi
 const hash = (value: unknown) => bytesToHex(sha256(utf8ToBytes(JSON.stringify(value)))).slice(0, BASIS_HEX);
 const ageDays = (day: string, today: string) => (Date.parse(today) - Date.parse(day)) / DAY_MS;
 const rowKey = (ref: RowRef) => `${ref.chain}:${ref.token}`;
-/** Chain selectors in numeric order. */
-export const bySelector = (a: string, b: string): number => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0);
 const byRef = (a: RowRef, b: RowRef) => bySelector(a.chain, b.chain) || (a.token < b.token ? -1 : a.token > b.token ? 1 : 0);
 
 function rowState(row: PassportRow, today: string): RowState {

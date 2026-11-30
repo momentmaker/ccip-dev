@@ -3,6 +3,9 @@ import { accountCursor, BorshCursor } from './borsh';
 import { findProgramAddress, pubkeyBytes } from './solana-pda';
 
 export const SOLANA_ROUTER = 'Ccip842gzYHhvdDkSyi2YVCoAWPbYJoApMFzSxQroE9C';
+export const SOLANA_SELECTOR = '124615329519749607';
+/** The System Program's key, all zero bytes: Solana's default key, standing for no key in an account field. */
+export const SOLANA_SYSTEM_PROGRAM = '11111111111111111111111111111111';
 export const BPF_UPGRADEABLE_LOADER = 'BPFLoaderUpgradeab1e11111111111111111111111';
 
 const seed = (text: string) => utf8ToBytes(text);
@@ -43,7 +46,6 @@ export const SOLANA_LOCK_RELEASE_POOL = '8eqh8wppT9c5rw4ERqNCffvU6cNFJWff9WmkcYt
 export const SOLANA_CCTP_POOL = 'CCiTPESGEevd7TBU8EGBKrcxuRq7jx3YtW6tPidnscaZ';
 export const SOLANA_LOMBARD_POOL = 'Lomb8TTCwJKEhZrJ1J8UbsCRjNSf7NNQUEr4qo3dkSk';
 
-const NO_KEY = '11111111111111111111111111111111';
 const REGISTRY_V2_BYTES = 170;
 const REGISTRY_V4_BYTES = 173;
 const LOOKUP_TABLE_HEADER_BYTES = 56;
@@ -70,7 +72,7 @@ function decodeAs<T>(account: string, decode: () => T): T {
   }
 }
 
-const keyOrNull = (key: string) => (key === NO_KEY ? null : key);
+const keyOrNull = (key: string) => (key === SOLANA_SYSTEM_PROGRAM ? null : key);
 
 export interface TokenAdminRegistry {
   version: number;
