@@ -20,7 +20,8 @@
     "./staking": "./src/staking.ts",
     "./staking-stats": "./src/staking-stats.ts",
     "./staking-broadcasts": "./src/staking-broadcasts.ts",
-    "./peg-format": "./src/peg-format.ts"
+    "./peg-format": "./src/peg-format.ts",
+    "./addresses": "./src/addresses.ts"
   },
   "scripts": {
     "test": "vitest run",

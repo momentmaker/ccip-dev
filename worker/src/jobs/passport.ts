@@ -5,6 +5,7 @@ import {
   type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type StoredReading,
   type WireChange, type WireOutcome, type WireUnitState,
 } from '@ccip-dev/core';
+import { addressKey } from '@ccip-dev/core/addresses';
 import directory from '../../../config/ccip-directory.json';
 import { broadcastSafely } from '../broadcasts/run';
 import type { RunContext } from '../context';
@@ -191,7 +192,7 @@ type ReadRow = Extract<RowReading, { status: 'read' }>;
 
 const partyAddresses = (settings: RawSettings) => PARTY_ROLES.flatMap((role) => {
   const party = settings.parties[role];
-  return party.state === 'address' ? [party.address.toLowerCase()] : [];
+  return party.state === 'address' ? [addressKey(party.address)] : [];
 });
 
 /**
@@ -290,7 +291,7 @@ function settingChanges(previous: StoredReading, next: StoredReading): SettingCh
     const from = previous.settings.parties[role];
     const to = next.settings.parties[role];
     if (!same(from, to)) out.push({ setting: `parties.${role}`, from, to });
-    else if (to.state === 'address') diff(`signers.${role}`, previous.parties[to.address.toLowerCase()], next.parties[to.address.toLowerCase()]);
+    else if (to.state === 'address') diff(`signers.${role}`, previous.parties[addressKey(to.address)], next.parties[addressKey(to.address)]);
   }
   const before = previous.settings.lanes;
   const after = next.settings.lanes;

@@ -2664,6 +2664,211 @@
           "verifiers": []
         }
       }
+    ],
+    "crossFamilyEthereumSolana": [
+      {
+        "check": "single-key",
+        "row": {
+          "chain": "5009297550715157269",
+          "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "key": "single-key/5009297550715157269:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": "clear",
+        "reason": "multi-signer",
+        "readOn": "2026-11-23",
+        "basis": "e689fc71cc08b3fe",
+        "corrected": false,
+        "methodVersion": 2,
+        "facts": {
+          "poolType": "BurnMintTokenPool 1.5.1",
+          "parties": [
+            {
+              "role": "poolOwner",
+              "address": "0x62c212084ed4d2c1451c2e778f8ea9a15a47616b",
+              "kind": "safe",
+              "signers": 2,
+              "keys": 3
+            },
+            {
+              "role": "registryAdministrator",
+              "address": "0x62c212084ed4d2c1451c2e778f8ea9a15a47616b",
+              "kind": "safe",
+              "signers": 2,
+              "keys": 3
+            },
+            {
+              "role": "rateLimitAdmin",
+              "address": null,
+              "kind": "absent",
+              "signers": null,
+              "keys": null
+            },
+            {
+              "role": "proxyAdmin",
+              "address": null,
+              "kind": "absent",
+              "signers": null,
+              "keys": null
+            }
+          ],
+          "decidedBy": []
+        }
+      },
+      {
+        "check": "rate-limit",
+        "row": {
+          "chain": "5009297550715157269",
+          "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "remoteChain": "124615329519749607",
+        "key": "rate-limit/5009297550715157269:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/124615329519749607",
+        "value": "flagged",
+        "reason": "limit-off",
+        "readOn": "2026-11-23",
+        "basis": "ca1a34120bad6c57",
+        "corrected": false,
+        "methodVersion": 2,
+        "facts": {
+          "perHour": [
+            {
+              "finality": "standard",
+              "limit": "off"
+            }
+          ],
+          "receivingInbound": "off",
+          "verifiers": [
+            {
+              "direction": "outbound",
+              "state": "ccip-1x"
+            }
+          ]
+        }
+      },
+      {
+        "check": "single-key",
+        "row": {
+          "chain": "124615329519749607",
+          "token": "9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK"
+        },
+        "key": "single-key/124615329519749607:9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK",
+        "value": "clear",
+        "reason": "multi-signer",
+        "readOn": "2026-11-23",
+        "basis": "99caa13c14f54929",
+        "corrected": false,
+        "methodVersion": 2,
+        "facts": {
+          "poolType": "BurnMint",
+          "parties": [
+            {
+              "role": "poolOwner",
+              "address": "6QXY9cM9sX3LioL5m38AvdHbEFFiQiZNhKJjgnWPX3An",
+              "kind": "safe",
+              "signers": 2,
+              "keys": 3
+            },
+            {
+              "role": "registryAdministrator",
+              "address": "6QXY9cM9sX3LioL5m38AvdHbEFFiQiZNhKJjgnWPX3An",
+              "kind": "safe",
+              "signers": 2,
+              "keys": 3
+            },
+            {
+              "role": "rateLimitAdmin",
+              "address": null,
+              "kind": "absent",
+              "signers": null,
+              "keys": null
+            },
+            {
+              "role": "hooksOwner",
+              "address": null,
+              "kind": "absent",
+              "signers": null,
+              "keys": null
+            },
+            {
+              "role": "proxyAdmin",
+              "address": null,
+              "kind": "absent",
+              "signers": null,
+              "keys": null
+            }
+          ],
+          "decidedBy": []
+        }
+      },
+      {
+        "check": "rate-limit",
+        "row": {
+          "chain": "124615329519749607",
+          "token": "9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK"
+        },
+        "remoteChain": "5009297550715157269",
+        "key": "rate-limit/124615329519749607:9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK/5009297550715157269",
+        "value": "flagged",
+        "reason": "limit-off",
+        "readOn": "2026-11-23",
+        "basis": "ca1a34120bad6c57",
+        "corrected": false,
+        "methodVersion": 2,
+        "facts": {
+          "perHour": [
+            {
+              "finality": "standard",
+              "limit": "off"
+            }
+          ],
+          "receivingInbound": "off",
+          "verifiers": [
+            {
+              "direction": "outbound",
+              "state": "ccip-1x"
+            }
+          ]
+        }
+      },
+      {
+        "check": "pool-pointer",
+        "rows": [
+          {
+            "chain": "124615329519749607",
+            "token": "9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK"
+          },
+          {
+            "chain": "5009297550715157269",
+            "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        ],
+        "key": "pool-pointer/124615329519749607:9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK/5009297550715157269:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "value": "clear",
+        "reason": "pools-point-at-each-other",
+        "readOn": "2026-11-23",
+        "basis": "fea3c01bed470383",
+        "corrected": false,
+        "methodVersion": 2,
+        "facts": {
+          "sides": [
+            {
+              "from": {
+                "chain": "124615329519749607",
+                "token": "9u9WEPFm1Qe2DwWNqFDB3rFzfP6mLJ5h2AFbqhaPCCiK"
+              },
+              "to": "5009297550715157269",
+              "state": "points"
+            },
+            {
+              "from": {
+                "chain": "5009297550715157269",
+                "token": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
+              "to": "124615329519749607",
+              "state": "points"
+            }
+          ]
+        }
+      }
     ]
   }
 }

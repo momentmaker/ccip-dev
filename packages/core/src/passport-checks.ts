@@ -1,5 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import { addressKey, sameAddress } from './addresses';
 import { sanitize } from './normalize';
 import { METHOD_VERSION, type PartyClassification, type PartyKind } from './passport-principals';
 import type { Parties, PoolVerifiers, RateLimit, RawLane, RawSettings, Readable } from './passport-read';
@@ -56,7 +57,7 @@ export interface StoredReading {
   /** UTC day of the reading's pinned block. */
   readOn: string;
   settings: RawSettings;
-  /** Classifications by lowercase address, covering every party address in `settings`. */
+  /** Classifications by address key (lowercase hex on EVM, exact base58 on Solana), covering every party address in `settings`. */
   parties: Readonly<Record<string, PartyClassification>>;
 }
 
@@ -87,7 +88,7 @@ export interface EvaluateInput {
   corrections: readonly Correction[];
   /** The group's stored results from the last evaluation; a pair read on different days keeps its result from here. */
   previous: readonly CheckResult[];
-  /** Verifier names by chain selector, then lowercase address (config/ccip-directory.json `verifiers`). */
+  /** Verifier names by chain selector, then address key (config/ccip-directory.json `verifiers`). */
   verifierNames: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** UTC day of the evaluation. */
   today: string;
@@ -208,7 +209,6 @@ const rowKey = (ref: RowRef) => `${ref.chain}:${ref.token}`;
 /** Chain selectors in numeric order. */
 export const bySelector = (a: string, b: string): number => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0);
 const byRef = (a: RowRef, b: RowRef) => bySelector(a.chain, b.chain) || (a.token < b.token ? -1 : a.token > b.token ? 1 : 0);
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function rowState(row: PassportRow, today: string): RowState {
   if (row.unreadableByDesign !== null) return { kind: 'design', reason: row.unreadableByDesign };
@@ -256,7 +256,7 @@ function partyFacts(reading: StoredReading): PartyFact[] {
     if (party.state === 'missing') return [];
     if (party.state === 'absent') return [{ role, address: null, kind: 'absent', signers: null, keys: null }];
     if (party.state === 'unanswered') return [{ role, address: null, kind: 'unanswered', signers: null, keys: null }];
-    const classified = parties[party.address.toLowerCase()];
+    const classified = parties[addressKey(party.address)];
     if (classified === undefined) throw new Error(`the ${role} ${party.address} of token ${settings.token} has no classification`);
     const keys = classified.kind === 'safe' ? classified.safe.owners : classified.kind === 'mcms' ? classified.mcms.signers : null;
     return [{ role, address: party.address, kind: classified.kind, signers: classified.signers, keys }];
@@ -289,7 +289,7 @@ function singleKey(reading: StoredReading): Outcome & { facts: SingleKeyFacts } 
 }
 
 function verifierRefs(addresses: readonly string[], names: Readonly<Record<string, string>>): VerifierRef[] {
-  return [...new Set(addresses)].map((address) => ({ address, name: names[address.toLowerCase()] ?? null }));
+  return [...new Set(addresses)].map((address) => ({ address, name: names[addressKey(address)] ?? null }));
 }
 
 /** Threshold verifiers apply only from a non-zero amount, so a zero amount adds no line. */
