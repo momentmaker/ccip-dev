@@ -39,6 +39,8 @@ export interface Endpoints {
   ethereumLogs: string[];
   /** Solana's history endpoint (getSignaturesForAddress, getTransaction), set by hand and carried over unchanged. */
   solanaHistory?: string;
+  /** eth_getProof endpoints by chain name, for chains whose rpc endpoint refuses it; set by hand and carried over unchanged. */
+  proofs?: Record<string, string>;
 }
 
 export interface Change {
@@ -265,6 +267,7 @@ export async function refreshEndpoints(input: {
       explorer: sortedRecord({ ...explorer.map, ...handEdited(current.explorer) }),
       ethereumLogs,
       ...(current.solanaHistory === undefined ? {} : { solanaHistory: current.solanaHistory }),
+      ...(current.proofs === undefined ? {} : { proofs: current.proofs }),
     },
     changes: [...rpc.changes, ...explorer.changes, ...logChanges],
   };

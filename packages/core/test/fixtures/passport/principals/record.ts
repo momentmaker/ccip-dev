@@ -45,7 +45,7 @@ const PROBES = [
   selector('masterCopy()'),
   selector('getThreshold()'),
   selector('getOwners()'),
-  `${selector('getModulesPaginated(address,uint256)')}${word(1)}${word(1)}`,
+  `${selector('getModulesPaginated(address,uint256)')}${word(1)}${word(10)}`,
   selector('getConfig()'),
   selector('getOpCount()'),
   selector('getMinDelay()'),

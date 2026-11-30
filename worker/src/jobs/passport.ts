@@ -49,6 +49,7 @@ const VERIFIER_NAMES: Readonly<Record<string, Readonly<Record<string, string>>>>
 const TOP_SETTINGS = ['administrator', 'pendingAdministrator', 'pool', 'poolType', 'hooks', 'allowedFinality'] as const satisfies readonly (keyof RawSettings)[];
 const LANE_SETTINGS = ['remoteToken', 'remotePools', 'outbound', 'inbound', 'fastOutbound', 'fastInbound', 'poolVerifiers', 'laneVerifiers'] as const satisfies readonly (keyof RawLane)[];
 const RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.rpc;
+const PROOF_RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.proofs;
 
 /**
  * KTD17: one reading per chain per day inside the hourly cron. From 01:00 UTC each run reads chains within its budget;
@@ -150,7 +151,7 @@ const listedSince = (c: RunContext) => new Date(c.deps.now().getTime() - LISTED_
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-type ChainReader = { family: 'evm'; rpcUrl: string; registry: string } | { family: 'solana'; rpcUrl: string; historyRpcUrl: string };
+type ChainReader = { family: 'evm'; rpcUrl: string; proofRpcUrl?: string; registry: string } | { family: 'solana'; rpcUrl: string; historyRpcUrl: string };
 type ChainAccess = { design: DesignReason } | { design: null; reader: ChainReader };
 
 /**
@@ -165,7 +166,7 @@ function chainAccess(ref: ChainRef | undefined, solanaReadable: boolean): ChainA
   }
   if (ref.family !== 'EVM') return { design: 'non-evm-chain' };
   const endpoint = chainEndpoint(ref);
-  if (endpoint.ok) return { design: null, reader: { family: 'evm', rpcUrl: endpoint.rpcUrl, registry: endpoint.tokenAdminRegistry } };
+  if (endpoint.ok) return { design: null, reader: { family: 'evm', rpcUrl: endpoint.rpcUrl, proofRpcUrl: PROOF_RPC_BY_NAME[ref.name], registry: endpoint.tokenAdminRegistry } };
   return { design: endpoint.reason === 'no endpoint' ? 'no-endpoint' : 'no-registry' };
 }
 
@@ -277,7 +278,7 @@ async function readEvmChain(deps: HttpDeps, reader: Extract<ChainReader, { famil
   const readOn = dayOf(new Date(pinned.timestamp * 1000));
   if (readOn !== today) return null;
   const readings = await readPassportChain(deps, pinned, { registry: reader.registry, onRamps, tokens });
-  const parties = await classifyParties(deps, pinned, readRows(readings).flatMap((r) => partyAddresses(r.settings)));
+  const parties = await classifyParties(deps, pinned, readRows(readings).flatMap((r) => partyAddresses(r.settings)), { proofRpcUrl: reader.proofRpcUrl });
   return { readOn, readings, parties, lastBlock: pinned.block, transport: pinned.multicall3 ? 'multicall3' : 'single' };
 }
 

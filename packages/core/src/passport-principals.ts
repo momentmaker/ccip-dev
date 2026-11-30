@@ -1,5 +1,5 @@
 import { addressWord, decodeArray, decodeTuple, decodeValue, encodeCall, uintWord, type EvmCall, type StaticType } from './evm-abi';
-import { readCalls, readCode, type CallResult, type PinnedChain } from './evm-read';
+import { readCalls, readCode, readStorageRoot, type CallResult, type PinnedChain } from './evm-read';
 import type { HttpDeps } from './http';
 
 /** Stamps every stored reading and result (KTD13); raise it whenever a rule here or in the checklist evaluation changes. */
@@ -122,6 +122,28 @@ export const SAFE_SINGLETONS: Readonly<Record<number, readonly string[]>> = {
   7777777: [SAFE.V130_CANONICAL, SAFE.V130_EIP155, SAFE.V130_L2_CANONICAL, SAFE.V130_L2_EIP155, SAFE.V141_CANONICAL, SAFE.V141_L2_CANONICAL],
 };
 
+/** A Safe module reviewed by hand and pinned (KTD2): it counts only while its code and storage root are the reviewed ones. */
+export interface ReviewedModule {
+  mastercopy: string;
+  /** eth_getProof's storageHash at `reviewBlock`. */
+  storageRoot: string;
+  reviewBlock: number;
+  reviewDate: string;
+  /** Every address the module may call. */
+  targets: readonly string[];
+}
+
+/** Pins by chain id, then by lowercase module address. */
+export type ReviewedModules = Readonly<Record<number, Readonly<Record<string, ReviewedModule>>>>;
+
+export const REVIEWED_MODULES: ReviewedModules = {};
+
+export interface ClassifyOptions {
+  reviewedModules?: ReviewedModules;
+  /** Answers eth_getProof at the pinned block for a chain whose own endpoint refuses it. */
+  proofRpcUrl?: string;
+}
+
 export type PartyKind = 'wallet' | 'delegated-wallet' | 'safe' | 'mcms' | 'timelock' | 'squads' | 'absent' | 'no-key' | 'unidentified';
 export type TimelockRole = 'proposer' | 'bypasser' | 'admin';
 
@@ -130,6 +152,16 @@ export interface SafeFacts {
   release: SafeRelease;
   threshold: number;
   owners: number;
+  /** The reviewed modules the Safe counts through; absent when it enables none. */
+  modules?: string[];
+}
+
+/** A reviewed module whose storage root no longer matches its pin, for the job's alert (KTD6). */
+export interface ModuleChange {
+  chainId: number;
+  module: string;
+  pinnedRoot: string;
+  readRoot: string;
 }
 
 export interface McmsFacts {
@@ -170,7 +202,7 @@ export type PartyClassification =
   | { kind: 'squads'; signers: number; multisig: MultisigFacts }
   | { kind: 'absent'; signers: null }
   | { kind: 'no-key'; signers: null }
-  | { kind: 'unidentified'; signers: null; reason: string };
+  | { kind: 'unidentified'; signers: null; reason: string; moduleChanged?: ModuleChange };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const BURN = '0x000000000000000000000000000000000000dead';
@@ -180,6 +212,9 @@ export const ROLE_MEMBER_CAP = 32;
 export const MCMS_GROUPS = 32;
 const MCMS_MAX_SIGNERS = 200;
 const DELEGATION = /^0xef0100[0-9a-f]{40}$/;
+/** A page this full cannot show that no further module is enabled (R3). */
+const MODULE_PAGE = 10;
+const minimalProxy = (mastercopy: string) => `0x363d3d373d3d3d363d73${mastercopy.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`;
 
 const SELECTORS = {
   masterCopy: '0xa619486e',
@@ -206,7 +241,7 @@ const PROBES = {
   masterCopy: SELECTORS.masterCopy,
   getThreshold: SELECTORS.getThreshold,
   getOwners: SELECTORS.getOwners,
-  getModules: encodeCall(SELECTORS.getModulesPaginated, addressWord(SAFE_SENTINEL), uintWord(1n)),
+  getModules: encodeCall(SELECTORS.getModulesPaginated, addressWord(SAFE_SENTINEL), uintWord(BigInt(MODULE_PAGE))),
   getConfig: SELECTORS.getConfig,
   getOpCount: SELECTORS.getOpCount,
   getMinDelay: SELECTORS.getMinDelay,
@@ -221,6 +256,8 @@ export type Unidentified = Extract<PartyClassification, { kind: 'unidentified' }
 type Identity =
   | Exclude<PartyClassification, { kind: 'timelock' | 'absent' | 'no-key' }>
   | { kind: 'timelock'; minDelay: string; counts: Record<TimelockRole, number> };
+type SafeIdentity = Extract<Identity, { kind: 'safe' }>;
+type ModulePins = Readonly<Record<string, ReviewedModule>>;
 type Members = { address: string; roles: TimelockRole[] }[] | Unidentified;
 
 export const unidentified = (reason: string): Unidentified => ({ kind: 'unidentified', signers: null, reason });
@@ -291,7 +328,7 @@ export function mcmsFewestSigners({ signers, quorums, parents }: McmsConfig): nu
   return Number.isFinite(costs[0]) ? costs[0]! : null;
 }
 
-function identifySafe(singleton: string, release: SafeRelease, answers: Record<Probe, CallResult>): Identity {
+function identifySafe(singleton: string, release: SafeRelease, answers: Record<Probe, CallResult>, pins: ModulePins): Identity {
   const threshold = decodeValue(answer(answers.getThreshold), 'uint256');
   const owners = decodeArray(answer(answers.getOwners), 'address');
   const modules = decodeArray(answer(answers.getModules), 'address');
@@ -300,14 +337,38 @@ function identifySafe(singleton: string, release: SafeRelease, answers: Record<P
     return unidentified(`a Safe ${release} whose threshold ${threshold} does not fit its ${owners.length} owners`);
   }
   if (modules === null) return unidentified(`a Safe ${release} whose modules do not read`);
-  if (modules.length > 0) return unidentified(`a Safe ${release} with an enabled module ${modules[0]}, which can act without the owners`);
-  return { kind: 'safe', signers: Number(threshold), safe: { singleton, release, threshold: Number(threshold), owners: owners.length } };
+  if (modules.length >= MODULE_PAGE) return unidentified(`a Safe ${release} with ${modules.length} enabled modules, a full page, so more may be enabled`);
+  const unpinned = modules.find((module) => pins[module] === undefined);
+  if (unpinned !== undefined) return unidentified(`a Safe ${release} with an enabled module ${unpinned}, which can act without the owners`);
+  const safe: SafeFacts = { singleton, release, threshold: Number(threshold), owners: owners.length, ...(modules.length > 0 ? { modules } : {}) };
+  return { kind: 'safe', signers: Number(threshold), safe };
+}
+
+/** R2, in the design's order: each pinned module's code must clone the pinned mastercopy, then its root must be the pinned root. */
+async function checkModules(deps: HttpDeps, chain: PinnedChain, proofChain: PinnedChain, identity: SafeIdentity, pins: ModulePins): Promise<Identity> {
+  const { release } = identity.safe;
+  for (const module of identity.safe.modules ?? []) {
+    const pin = pins[module]!;
+    const code = await readCode(deps, chain, module);
+    if (code.status === 'failed') return unidentified(`a Safe ${release} whose reviewed module ${module} code did not read: ${code.reason}`);
+    if (answer(code) !== minimalProxy(pin.mastercopy)) return unidentified(`a Safe ${release} whose reviewed module ${module} has code other than a clone of its reviewed mastercopy ${pin.mastercopy}`);
+    const root = await readStorageRoot(deps, proofChain, module);
+    if (root.status !== 'answered') return unidentified(`a Safe ${release} whose reviewed module ${module} storage root did not read${root.status === 'failed' ? `: ${root.reason}` : ''}`);
+    const pinnedRoot = pin.storageRoot.toLowerCase();
+    if (root.data !== pinnedRoot) {
+      return {
+        ...unidentified(`a Safe ${release} whose reviewed module ${module} has changed since its review: storage root ${root.data}, reviewed ${pinnedRoot} at block ${pin.reviewBlock}`),
+        moduleChanged: { chainId: chain.chainId, module, pinnedRoot, readRoot: root.data },
+      };
+    }
+  }
+  return identity;
 }
 
 /** A type is named only when two probes agree: masterCopy and the owners, getConfig and getOpCount, getMinDelay and role listing. */
-function identifyContract(chainId: number, answers: Record<Probe, CallResult>): Identity {
+function identifyContract(chainId: number, answers: Record<Probe, CallResult>, pins: ModulePins): Identity {
   const singleton = decodeValue(answer(answers.masterCopy), 'address');
-  if (singleton !== null && (SAFE_SINGLETONS[chainId] ?? []).includes(singleton)) return identifySafe(singleton, SAFE_SINGLETON_RELEASES[singleton]!, answers);
+  if (singleton !== null && (SAFE_SINGLETONS[chainId] ?? []).includes(singleton)) return identifySafe(singleton, SAFE_SINGLETON_RELEASES[singleton]!, answers, pins);
   const config = decodeMcmsConfig(answer(answers.getConfig));
   const opCount = decodeValue(answer(answers.getOpCount), 'uint40');
   if (config !== null && opCount !== null) {
@@ -334,8 +395,15 @@ function identifyContract(chainId: number, answers: Record<Probe, CallResult>): 
   return unidentified('its code matches no known type');
 }
 
-/** Code first, then one batch of probes for every contract. */
-async function identifyAll(deps: HttpDeps, chain: PinnedChain, addresses: readonly string[], known: Map<string, Identity>): Promise<void> {
+interface Reading {
+  deps: HttpDeps;
+  chain: PinnedChain;
+  proofChain: PinnedChain;
+  pins: ModulePins;
+}
+
+/** Code first, then one batch of probes for every contract, then the modules of each Safe that enables only pinned ones. */
+async function identifyAll({ deps, chain, proofChain, pins }: Reading, addresses: readonly string[], known: Map<string, Identity>): Promise<void> {
   const contracts: string[] = [];
   for (const address of addresses) {
     const result = await readCode(deps, chain, address);
@@ -349,8 +417,12 @@ async function identifyAll(deps: HttpDeps, chain: PinnedChain, addresses: readon
   const results = await readCalls(deps, chain, calls);
   contracts.forEach((address, c) => {
     const answers = Object.fromEntries(PROBE_NAMES.map((name, p) => [name, results[c * PROBE_NAMES.length + p]!])) as Record<Probe, CallResult>;
-    known.set(address, identifyContract(chain.chainId, answers));
+    known.set(address, identifyContract(chain.chainId, answers, pins));
   });
+  for (const address of contracts) {
+    const identity = known.get(address)!;
+    if (identity.kind === 'safe' && identity.safe.modules !== undefined) known.set(address, await checkModules(deps, chain, proofChain, identity, pins));
+  }
 }
 
 /** Each timelock's members by role, merged by address in the order proposers, bypassers, admins. */
@@ -377,6 +449,10 @@ function resolve(address: string, level: number, above: readonly string[], known
   if (address === BURN) return { kind: 'no-key', signers: null };
   const identity = known.get(address);
   if (identity === undefined) throw new Error(`party ${address} was not read`);
+  if (identity.kind === 'safe' && identity.safe.modules !== undefined && level > 1) {
+    // R9: the row check that clears a reviewed module's targets cannot see through the timelock above this Safe.
+    return unidentified(`a Safe that counts through reviewed module ${identity.safe.modules.join(', ')}, whose targets cannot be checked through a timelock`);
+  }
   if (identity.kind !== 'timelock') return identity;
   if (level >= TIMELOCK_DEPTH) return unidentified(`a timelock ${level} levels deep, whose members would sit deeper than ${TIMELOCK_DEPTH}`);
   const list = members.get(address);
@@ -417,14 +493,20 @@ export function weakestMember(minDelay: string, resolved: readonly { address: st
  * Safe, an MCMS, an RBACTimelock (its proposers, bypassers and admins resolved to a depth of three), or unidentified.
  * Keys are lowercase. A ChainReadError from the endpoint propagates: the chain's reading fails rather than store a guess.
  */
-export async function classifyParties(deps: HttpDeps, chain: PinnedChain, addresses: readonly string[]): Promise<Map<string, PartyClassification>> {
+export async function classifyParties(deps: HttpDeps, chain: PinnedChain, addresses: readonly string[], options: ClassifyOptions = {}): Promise<Map<string, PartyClassification>> {
   const parties = [...new Set(addresses.map((a) => a.toLowerCase()))];
+  const reading: Reading = {
+    deps,
+    chain,
+    proofChain: options.proofRpcUrl === undefined ? chain : { ...chain, rpcUrl: options.proofRpcUrl },
+    pins: (options.reviewedModules ?? REVIEWED_MODULES)[chain.chainId] ?? {},
+  };
   const known = new Map<string, Identity>();
   const members = new Map<string, Members>();
   let frontier = parties;
   for (let level = 1; level <= TIMELOCK_DEPTH && frontier.length > 0; level++) {
     const fresh = [...new Set(frontier)].filter((a) => a !== ZERO && a !== BURN && !known.has(a));
-    await identifyAll(deps, chain, fresh, known);
+    await identifyAll(reading, fresh, known);
     if (level === TIMELOCK_DEPTH) break;
     const timelocks = fresh.flatMap((address) => {
       const identity = known.get(address)!;
