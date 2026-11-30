@@ -2,7 +2,7 @@ import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { encodeCall, MULTICALL3, uintWord, type EvmCall } from '../src/evm-abi';
-import { openChain, readCalls, readCode, readStorage, type CallResult } from '../src/evm-read';
+import { openChain, readCalls, readCode, readStorage, readStorageRoot, type CallResult } from '../src/evm-read';
 import type { HttpDeps } from '../src/http';
 import { evmCallKey, fakeEvmChain, fakeFetch, type FakeEvmChain, type FakeEvmChainOptions, type RecordedCall } from '../src/testing';
 import recorded from './fixtures/evm/ethereum-link-pool.json';
@@ -247,5 +247,40 @@ describe('readCode and readStorage', () => {
     const pinned = await openChain(deps, RPC, { chainId: 1, });
     fake.requests.length = 0;
     expect(await readCode(deps, pinned, LINK_POOL)).toEqual({ status: 'answered', data: '0x60' });
+  });
+});
+
+describe('readStorageRoot', () => {
+  const MODULE = '0x00000000000000000000000000000000000000a1';
+  const ROOT = `0x${'Ab'.repeat(32)}`;
+
+  async function readRoot(over: Partial<FakeEvmChainOptions>) {
+    const fake = chain({ multicall3: 'absent', storageRoots: { [MODULE]: ROOT }, ...over });
+    const deps = depsFor(fake);
+    const pinned = await openChain(deps, RPC, { chainId: 1 });
+    return { fake, deps, pinned, root: await readStorageRoot(deps, pinned, MODULE) };
+  }
+
+  it('answers the recorded storage root, asking eth_getProof for no keys at the pinned block', async () => {
+    const { fake, root } = await readRoot({});
+    expect(root).toEqual({ status: 'answered', data: ROOT.toLowerCase() });
+    expect(fake.requests.at(-1)).toEqual({ method: 'eth_getProof', params: [MODULE, [], PINNED] });
+  });
+
+  it('fails only the read when eth_getProof answers limit exceeded on every attempt, and the chain is still read', async () => {
+    const { fake, deps, pinned, root } = await readRoot({ hiccups: { eth_getProof: ['limit exceeded', 'limit exceeded', 'limit exceeded'] } });
+    expect(root).toEqual({ status: 'failed', reason: expect.stringMatching(/limit exceeded/) });
+    expect(fake.requests.filter((r) => r.method === 'eth_getProof')).toHaveLength(3);
+    expect(await readCalls(deps, pinned, [OWNER])).toEqual([ANSWERED_OWNER]);
+  });
+
+  it('fails only the read when the node does not have eth_getProof', async () => {
+    const { root } = await readRoot({ storageRoots: 'unsupported' });
+    expect(root).toEqual({ status: 'failed', reason: expect.stringMatching(/does not exist/) });
+  });
+
+  it('fails the read when the answer carries no storageHash', async () => {
+    const { root } = await readRoot({ storageRoots: { [MODULE]: 'malformed' } });
+    expect(root).toEqual({ status: 'failed', reason: 'malformed answer' });
   });
 });
