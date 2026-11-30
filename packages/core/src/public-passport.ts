@@ -6,7 +6,7 @@ import type { VerifiedVia } from './passport-notes';
 import { envelope, STAKER_SHARDS } from './public';
 
 const CheckValueSchema = z.enum(['flagged', 'clear', 'not readable'] as const satisfies readonly CheckValue[]);
-const PARTY_KINDS = ['wallet', 'delegated-wallet', 'safe', 'mcms', 'timelock', 'absent', 'no-key', 'unidentified', 'unanswered'] as const satisfies readonly PartyFact['kind'][];
+const PARTY_KINDS = ['wallet', 'delegated-wallet', 'safe', 'mcms', 'timelock', 'squads', 'spl-multisig', 'absent', 'no-key', 'unidentified', 'unanswered'] as const satisfies readonly PartyFact['kind'][];
 const POINTER_STATES = ['points', 'no-lane', 'wrong-token', 'pool-not-listed', 'not readable'] as const satisfies readonly PointerState[];
 const PartyRoleSchema = z.enum(PARTY_ROLES);
 const PassportRowRefSchema = z.object({ chain: z.string(), address: z.string() });

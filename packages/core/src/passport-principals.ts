@@ -3,7 +3,7 @@ import { readCalls, readCode, type CallResult, type PinnedChain } from './evm-re
 import type { HttpDeps } from './http';
 
 /** Stamps every stored reading and result (KTD13); raise it whenever a rule here or in the checklist evaluation changes. */
-export const METHOD_VERSION = 2;
+export const METHOD_VERSION = 3;
 
 export type SafeRelease = '1.3.0' | '1.3.0 L2' | '1.4.1' | '1.4.1 L2' | '1.5.0' | '1.5.0 L2';
 
@@ -122,7 +122,7 @@ export const SAFE_SINGLETONS: Readonly<Record<number, readonly string[]>> = {
   7777777: [SAFE.V130_CANONICAL, SAFE.V130_EIP155, SAFE.V130_L2_CANONICAL, SAFE.V130_L2_EIP155, SAFE.V141_CANONICAL, SAFE.V141_L2_CANONICAL],
 };
 
-export type PartyKind = 'wallet' | 'delegated-wallet' | 'safe' | 'mcms' | 'timelock' | 'absent' | 'no-key' | 'unidentified';
+export type PartyKind = 'wallet' | 'delegated-wallet' | 'safe' | 'mcms' | 'timelock' | 'squads' | 'spl-multisig' | 'absent' | 'no-key' | 'unidentified';
 export type TimelockRole = 'proposer' | 'bypasser' | 'admin';
 
 export interface SafeFacts {
@@ -136,6 +136,12 @@ export interface McmsFacts {
   rootQuorum: number;
   /** Every signer in the configuration, whether or not it counts toward the fewest. */
   signers: number;
+}
+
+/** A Squads v4 or SPL Token multisig: `threshold` of `members` keys must sign; Squads counts only members that can vote. */
+export interface MultisigFacts {
+  threshold: number;
+  members: number;
 }
 
 export interface TimelockMember {
@@ -161,6 +167,8 @@ export type PartyClassification =
   | { kind: 'safe'; signers: number; safe: SafeFacts }
   | { kind: 'mcms'; signers: number; mcms: McmsFacts }
   | { kind: 'timelock'; signers: number; timelock: TimelockFacts }
+  | { kind: 'squads'; signers: number; multisig: MultisigFacts }
+  | { kind: 'spl-multisig'; signers: number; multisig: MultisigFacts }
   | { kind: 'absent'; signers: null }
   | { kind: 'no-key'; signers: null }
   | { kind: 'unidentified'; signers: null; reason: string };
@@ -168,9 +176,9 @@ export type PartyClassification =
 const ZERO = '0x0000000000000000000000000000000000000000';
 const BURN = '0x000000000000000000000000000000000000dead';
 const SAFE_SENTINEL = '0x0000000000000000000000000000000000000001';
-const TIMELOCK_DEPTH = 3;
-const ROLE_MEMBER_CAP = 32;
-const MCMS_GROUPS = 32;
+export const TIMELOCK_DEPTH = 3;
+export const ROLE_MEMBER_CAP = 32;
+export const MCMS_GROUPS = 32;
 const MCMS_MAX_SIGNERS = 200;
 const DELEGATION = /^0xef0100[0-9a-f]{40}$/;
 
@@ -192,7 +200,7 @@ const ROLE_IDS = {
   bypasser: 'a1b2b8005de234c4b8ce8cd0be058239056e0d54f6097825b5117101469d5a8d',
   admin: 'a49807205ce4d355092ef5a8a18f56e8913cf4a201fbe287825b095693c21775',
 } as const satisfies Record<TimelockRole, string>;
-const ROLES = Object.keys(ROLE_IDS) as TimelockRole[];
+export const ROLES = Object.keys(ROLE_IDS) as TimelockRole[];
 
 /** Every contract party gets the same probes in one batch; which ones decide its type follows the party diagram. */
 const PROBES = {
@@ -210,17 +218,17 @@ const PROBES = {
 type Probe = keyof typeof PROBES;
 const PROBE_NAMES = Object.keys(PROBES) as Probe[];
 
-type Unidentified = Extract<PartyClassification, { kind: 'unidentified' }>;
+export type Unidentified = Extract<PartyClassification, { kind: 'unidentified' }>;
 type Identity =
   | Exclude<PartyClassification, { kind: 'timelock' | 'absent' | 'no-key' }>
   | { kind: 'timelock'; minDelay: string; counts: Record<TimelockRole, number> };
 type Members = { address: string; roles: TimelockRole[] }[] | Unidentified;
 
-const unidentified = (reason: string): Unidentified => ({ kind: 'unidentified', signers: null, reason });
+export const unidentified = (reason: string): Unidentified => ({ kind: 'unidentified', signers: null, reason });
 /** A revert and a call that failed by itself are both no answer from the contract; a dead endpoint has already thrown. */
 const answer = (result: CallResult | undefined): string | null => (result?.status === 'answered' ? result.data : null);
 
-interface McmsConfig {
+export interface McmsConfig {
   signers: { address: string; index: number; group: number }[];
   quorums: number[];
   parents: number[];
@@ -259,7 +267,7 @@ function decodeMcmsConfig(data: string | null): McmsConfig | null {
  * passes when its quorum of children (signers, or enabled child groups) pass, and every signer sits in exactly one group.
  * Null when the configuration breaks those rules or the root cannot pass.
  */
-function mcmsFewestSigners({ signers, quorums, parents }: McmsConfig): number | null {
+export function mcmsFewestSigners({ signers, quorums, parents }: McmsConfig): number | null {
   if (signers.length === 0 || quorums[0] === 0 || parents[0] !== 0) return null;
   if (parents.some((parent, group) => group > 0 && parent >= group)) return null;
   const childCosts: number[][] = Array.from({ length: MCMS_GROUPS }, () => []);
@@ -378,6 +386,14 @@ function resolve(address: string, level: number, above: readonly string[], known
   const path = [...above, address];
   // A member that is this timelock or one above it acts only through the others, so it adds no way to act.
   const resolved = list.filter((m) => !path.includes(m.address)).map((m) => ({ ...m, as: resolve(m.address, level + 1, path, known, members) }));
+  return weakestMember(identity.minDelay, resolved);
+}
+
+/**
+ * A timelock takes the signer count of its weakest proposer, bypasser or admin. An unidentified member leaves it
+ * unidentified unless a one-signer member already decides it.
+ */
+export function weakestMember(minDelay: string, resolved: readonly { address: string; roles: TimelockRole[]; as: PartyClassification }[]): PartyClassification {
   const counted = resolved.filter((m) => m.as.signers !== null);
   const weakest = Math.min(...counted.map((m) => m.as.signers!));
   const unknown = resolved.find((m) => m.as.kind === 'unidentified');
@@ -389,7 +405,7 @@ function resolve(address: string, level: number, above: readonly string[], known
     kind: 'timelock',
     signers: weakest,
     timelock: {
-      minDelay: identity.minDelay,
+      minDelay,
       members: resolved.map((m) => ({ address: m.address, roles: m.roles, kind: m.as.kind, signers: m.as.signers })),
       decidedBy: counted.filter((m) => m.as.signers === weakest).map((m) => m.address),
     },

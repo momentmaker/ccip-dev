@@ -101,7 +101,7 @@ export interface PartyFact {
   address: string | null;
   kind: PartyKind | 'unanswered';
   signers: number | null;
-  /** A Safe's owners or an MCMS's signers: the keys the signers are drawn from. */
+  /** A Safe's owners, an MCMS's signers or a Squads or SPL multisig's members: the keys the signers are drawn from. */
   keys: number | null;
 }
 
@@ -249,6 +249,13 @@ function perHour(finality: 'standard' | 'fast', limit: RateLimit, row: PassportR
   return { finality, limit: 'on', ...tokensOf(BigInt(limit.capacity) + BigInt(limit.rate) * HOUR_S, row) };
 }
 
+function partyKeys(classified: PartyClassification): number | null {
+  if (classified.kind === 'safe') return classified.safe.owners;
+  if (classified.kind === 'mcms') return classified.mcms.signers;
+  if (classified.kind === 'squads' || classified.kind === 'spl-multisig') return classified.multisig.members;
+  return null;
+}
+
 function partyFacts(reading: StoredReading): PartyFact[] {
   const { settings, parties } = reading;
   return PARTY_ROLES.flatMap((role): PartyFact[] => {
@@ -258,7 +265,7 @@ function partyFacts(reading: StoredReading): PartyFact[] {
     if (party.state === 'unanswered') return [{ role, address: null, kind: 'unanswered', signers: null, keys: null }];
     const classified = parties[addressKey(party.address)];
     if (classified === undefined) throw new Error(`the ${role} ${party.address} of token ${settings.token} has no classification`);
-    const keys = classified.kind === 'safe' ? classified.safe.owners : classified.kind === 'mcms' ? classified.mcms.signers : null;
+    const keys = partyKeys(classified);
     return [{ role, address: party.address, kind: classified.kind, signers: classified.signers, keys }];
   });
 }

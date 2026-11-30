@@ -1,5 +1,5 @@
 {
-  "methodVersion": 2,
+  "methodVersion": 3,
   "results": {
     "ethereum/0x44835bbba9d40deda9b64858095ecfb2693c9449": {
       "kind": "timelock",
@@ -281,6 +281,67 @@
           "0x00000000000000000000000000000000000000a8"
         ]
       }
+    },
+    "solana/8trS7JTXGHrHmzE5UUnV1iJ11ipK3tkFZESHdeK2JETn": {
+      "kind": "squads",
+      "signers": 3,
+      "multisig": {
+        "threshold": 3,
+        "members": 5
+      }
+    },
+    "solana/HYPHo7J1EZLJ5qmZujQDijyG77E2BzuMwJmCUQy88VBS": {
+      "kind": "squads",
+      "signers": 4,
+      "multisig": {
+        "threshold": 4,
+        "members": 7
+      }
+    },
+    "solana/GoFoFfEDgALWRTw5dSY3VZQSwbFpvBEhDv1sFAWzYpbf": {
+      "kind": "timelock",
+      "signers": 4,
+      "timelock": {
+        "minDelay": "10800",
+        "members": [
+          {
+            "address": "BYvKjvFwp26sbTNUJowoQpf2LQjR8mrKnY92cnCFLDai",
+            "roles": [
+              "proposer"
+            ],
+            "kind": "mcms",
+            "signers": 4
+          },
+          {
+            "address": "4znqm4V2iQYBqjSJvwwJN3TXSLGRxyf6W5pkyDCF3JWC",
+            "roles": [
+              "bypasser"
+            ],
+            "kind": "mcms",
+            "signers": 8
+          }
+        ],
+        "decidedBy": [
+          "BYvKjvFwp26sbTNUJowoQpf2LQjR8mrKnY92cnCFLDai"
+        ]
+      }
+    },
+    "solana/ALGjEEQcjtJS7aQXvDPoFTLdp74t1ub9w8rVwKbsSHB2": {
+      "kind": "spl-multisig",
+      "signers": 1,
+      "multisig": {
+        "threshold": 1,
+        "members": 2
+      }
+    },
+    "solana/Hhg2VPSCkvhQd4pWki2kF2XuM5dV5y3uoPGrU2j6ruAG": {
+      "kind": "wallet",
+      "signers": 1
+    },
+    "solana/Gu68eAsbqHG8Jx6yLPWu3JDZEdCUzTFnrTCeRQKEy1br": {
+      "kind": "unidentified",
+      "signers": null,
+      "reason": "an account owned by the program 41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB"
     }
   }
 }

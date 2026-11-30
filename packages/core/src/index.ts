@@ -44,3 +44,4 @@ export * from './passport-wire';
 export * from './passport-checks';
 export * from './passport-notes';
 export * from './public-passport';
+export * from './passport-principals-solana';

@@ -276,6 +276,10 @@ function partyKind(p: Party): string {
       return p.keys === null ? `Safe, needs ${passportPlural(p.signers ?? 0, 'key')}` : `Safe, ${p.signers} of ${p.keys} keys`;
     case 'mcms':
       return p.keys === null ? `MCMS, needs ${passportPlural(p.signers ?? 0, 'signer')}` : `MCMS, ${p.signers} of ${p.keys} signers`;
+    case 'squads':
+      return `Squads multisig, ${p.signers} of ${p.keys} keys`;
+    case 'spl-multisig':
+      return `SPL Token multisig, ${p.signers} of ${p.keys} keys`;
     case 'timelock':
       return `timelock, weakest member needs ${passportPlural(p.signers ?? 0, 'signer')}`;
     case 'absent':
