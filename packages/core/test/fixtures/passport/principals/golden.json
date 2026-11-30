@@ -327,12 +327,9 @@
       }
     },
     "solana/ALGjEEQcjtJS7aQXvDPoFTLdp74t1ub9w8rVwKbsSHB2": {
-      "kind": "spl-multisig",
-      "signers": 1,
-      "multisig": {
-        "threshold": 1,
-        "members": 2
-      }
+      "kind": "unidentified",
+      "signers": null,
+      "reason": "an SPL Token multisig, whose m of n binds only SPL Token instructions; any other program sees the single key it was created at"
     },
     "solana/Hhg2VPSCkvhQd4pWki2kF2XuM5dV5y3uoPGrU2j6ruAG": {
       "kind": "wallet",

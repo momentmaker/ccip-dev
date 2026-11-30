@@ -160,8 +160,8 @@ function solanaRow(spec: SolanaSpec): PassportChainRow {
         role: SOLANA_ROLES[i]!,
         address: kind === 'absent' ? null : SOLANA_WALLET,
         kind,
-        signers: kind === 'wallet' ? 1 : kind === 'squads' || kind === 'spl-multisig' ? 2 : null,
-        keys: kind === 'squads' || kind === 'spl-multisig' ? 3 : null,
+        signers: kind === 'wallet' ? 1 : kind === 'squads' ? 2 : null,
+        keys: kind === 'squads' ? 3 : null,
       })),
       decided_by: ['poolOwner'],
     },
@@ -171,7 +171,7 @@ function solanaRow(spec: SolanaSpec): PassportChainRow {
 
 const SOL_BM: SolanaSpec = { mint: 'LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L', program: SOLANA_BURN_MINT_POOL, poolType: 'BurnMint 1.6', kinds: ['wallet', 'squads', 'absent', 'timelock'] };
 const SOL_LR: SolanaSpec = { mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', program: SOLANA_LOCK_RELEASE_POOL, poolType: 'LockRelease 1.6', kinds: ['wallet', 'absent'] };
-const SOL_OWN: SolanaSpec = { mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', program: OWN_PROGRAM, poolType: 'OwnProgram 1.6', kinds: ['spl-multisig', 'unidentified', 'absent'] };
+const SOL_OWN: SolanaSpec = { mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', program: OWN_PROGRAM, poolType: 'OwnProgram 1.6', kinds: ['unidentified', 'wallet', 'absent'] };
 const solEth = { chain: ETH, address: addr(201) };
 const solSide = { chain: SOL, address: SOL_BM.mint };
 
@@ -252,7 +252,7 @@ describe('passport sample', () => {
       const ids = sampledIds(await passportSample({ ...(await solanaDryRun()), seed: 1 }));
       const rows = ids.flatMap(solanaOf);
       expect(new Set(rows.map((r) => r.single_key!.pool_type))).toEqual(new Set(['BurnMint 1.6', 'LockRelease 1.6', 'OwnProgram 1.6']));
-      expect(new Set(rows.flatMap((r) => r.single_key!.parties.map((p) => p.kind)))).toEqual(new Set(['wallet', 'squads', 'absent', 'timelock', 'spl-multisig', 'unidentified']));
+      expect(new Set(rows.flatMap((r) => r.single_key!.parties.map((p) => p.kind)))).toEqual(new Set(['wallet', 'squads', 'absent', 'timelock', 'unidentified']));
     });
 
     it('links Solana addresses to Solscan accounts', async () => {

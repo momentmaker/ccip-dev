@@ -71,6 +71,8 @@ async function classify(parties: readonly string[], { cache = memoryCache(), sig
 const classifyOne = async (party: string, options?: Parameters<typeof classify>[1]): Promise<PartyClassification> => (await classify([party], options)).out.get(party)!;
 const historyCalls = (requests: { url: string }[]) => requests.filter((r) => r.url === HISTORY).length;
 
+const SPL_MULTISIG_REASON = 'an SPL Token multisig, whose m of n binds only SPL Token instructions; any other program sees the single key it was created at';
+
 describe('classifySolanaParties: keys and SPL multisigs', () => {
   it('reads a system-owned on-curve key as a wallet with one signer', async () => {
     expect(await classifyOne(LIVE.wallet)).toEqual({ kind: 'wallet', signers: 1 });
@@ -80,8 +82,8 @@ describe('classifySolanaParties: keys and SPL multisigs', () => {
     expect(await classifyOne(LIVE.unfundedWallet)).toEqual({ kind: 'wallet', signers: 1 });
   });
 
-  it('counts the live 1-of-2 SPL Token multisig as one signer of two members', async () => {
-    expect(await classifyOne(LIVE.splMultisig)).toEqual({ kind: 'spl-multisig', signers: 1, multisig: { threshold: 1, members: 2 } });
+  it('leaves the live 1-of-2 SPL Token multisig unidentified, as only SPL Token enforces its m of n', async () => {
+    expect(await classifyOne(LIVE.splMultisig)).toEqual({ kind: 'unidentified', signers: null, reason: SPL_MULTISIG_REASON });
   });
 
   it('reads the default key as absent without reading the chain', async () => {

@@ -405,7 +405,6 @@ describe('a Solana row', () => {
   const STATE = 'Gu68eAsbqHG8Jx6yLPWu3JDZEdCUzTFnrTCeRQKEy1br';
   const PROGRAM = '41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB';
   const SQUADS = 'SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf';
-  const SPL = 'A8JPtC8mYrZKvainsrr3cGhTcoBeUV2vd8SXun55in3u';
   const TIMELOCK = 'DoajfR5tK24xVw51fWcawUZWhAXD8yrBJVacc13neVQA';
   const party = (role: string, kind: string, address: string | null, signers: number | null, keys: number | null) => ({ role, address, kind, signers, keys });
   const ethereum = rowOn(BMT, ETHEREUM);
@@ -423,7 +422,7 @@ describe('a Solana row', () => {
       pool_type: 'BurnMint 1.6',
       parties: [
         party('poolOwner', 'squads', SQUADS, 3, 5),
-        party('registryAdministrator', 'spl-multisig', SPL, 1, 2),
+        party('registryAdministrator', 'squads', SQUADS, 3, 5),
         party('rateLimitAdmin', 'absent', null, null, null),
         party('proxyAdmin', 'timelock', TIMELOCK, 3, null),
       ],
@@ -436,14 +435,14 @@ describe('a Solana row', () => {
 
   it('is accepted by the schema with its base58 token, pool, pool program and parties unchanged', () => {
     // #then
-    expect([solanaRow.address, solanaRow.pool, solanaRow.pool_program, solanaRow.single_key!.parties.map((p) => p.address)]).toEqual([MINT, STATE, PROGRAM, [SQUADS, SPL, null, TIMELOCK]]);
+    expect([solanaRow.address, solanaRow.pool, solanaRow.pool_program, solanaRow.single_key!.parties.map((p) => p.address)]).toEqual([MINT, STATE, PROGRAM, [SQUADS, SQUADS, null, TIMELOCK]]);
   });
 
-  it('names a Squads and an SPL multisig by their signers, and the program\'s upgrade authority in the proxy admin slot', () => {
+  it('names a Squads vault by its members, and the program\'s upgrade authority in the proxy admin slot', () => {
     // #then
     expect(section().singleKey!.parties.map((p) => `${p.role}: ${p.kind}`)).toEqual([
       'Pool owner: Squads, 3 of 5 members',
-      'Token admin in the registry: SPL multisig, 1 of 2 signers',
+      'Token admin in the registry: Squads, 3 of 5 members',
       'Rate-limit admin: none set',
       'Upgrade authority: timelock, weakest member needs 3 signers',
     ]);

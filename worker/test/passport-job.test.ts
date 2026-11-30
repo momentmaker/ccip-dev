@@ -134,6 +134,7 @@ interface RunOptions {
   clock?: () => number;
   /** How long the cron invocation's earlier jobs ran before Passport starts. */
   startsAfter?: number;
+  archive?: R2Bucket;
 }
 
 /** One hourly run at `iso`; `advance` moves the run's clock, as a slow endpoint would. */
@@ -145,8 +146,8 @@ async function run(iso: string, routes: (advance: (ms: number) => void) => FakeR
     h?.setNow(new Date(now).toISOString());
   };
   const f = fakeFetch(...routes(advance));
-  const { startsAfter = 0, ...harnessOptions } = options;
-  h = harness({ now: iso, fetch: f, env: switches, ...harnessOptions });
+  const { startsAfter = 0, archive, ...harnessOptions } = options;
+  h = harness({ now: iso, fetch: f, env: { ...switches, ...(archive === undefined ? {} : { ARCHIVE: archive }) }, ...harnessOptions });
   advance(startsAfter);
   await runPassport(h.c);
   return { alerts: h.alerts, urls: f.calls.map((c) => c.url) };
@@ -989,9 +990,13 @@ describe('runPassport on Solana', () => {
       accounts: spec.accounts ?? { ...solanaFixtureAccounts(LINK), ...PARTY_ACCOUNTS },
       genesisHash: spec.genesisHash,
     });
+    const history = { getSignaturesForAddress: solanaPrincipals.signatures, getTransaction: solanaPrincipals.transactions } as Record<string, Record<string, unknown>>;
     return (url, init) => {
       if (url !== SOLANA_RPC) return undefined;
-      spec.onRequest?.((JSON.parse(String(init?.body)) as { method: string }).method);
+      const { id, method, params } = JSON.parse(String(init?.body)) as { id: number; method: string; params: [string] };
+      spec.onRequest?.(method);
+      const recorded = history[method];
+      if (recorded !== undefined) return jsonResponse({ jsonrpc: '2.0', id, result: recorded[params[0]] ?? (method === 'getTransaction' ? null : []) });
       return node(url, init);
     };
   }
@@ -1000,6 +1005,7 @@ describe('runPassport on Solana', () => {
     hour?: number;
     ethereumCalls?: Record<string, RecordedCall>;
     solana?: (advance: (ms: number) => void) => SolanaSpec;
+    archive?: R2Bucket;
   }
 
   /** One hourly run against Ethereum's BurnMint row and Solana's LINK row, in one group. */
@@ -1008,7 +1014,7 @@ describe('runPassport on Solana', () => {
       ETH_LANES,
       chainRoute({ chain: ETHEREUM, calls: o.ethereumCalls ?? burnMintCalls(SAFE), storage: BURN_MINT.storage }, day),
       solanaRoute(day, o.solana?.(advance)),
-    ], switches);
+    ], switches, { archive: o.archive });
   const seedPair = () => seed([ETHEREUM, SOLANA], [{ chain: ETHEREUM, address: BURN_MINT.token }, { chain: SOLANA, address: LINK.mint }]);
 
   const pairUnit = async () => (await units()).find((u) => u.unit.startsWith('pool-pointer/') && u.unit.includes(SOLANA_ROW) && !u.unit.endsWith(':*'))!;
@@ -1017,6 +1023,88 @@ describe('runPassport on Solana', () => {
   const archived = async (key: string) => ((await env.ARCHIVE.get(key))?.json() ?? null) as Promise<Record<string, unknown> | null>;
   const dryShard = () => archived('passport-solana-dry/v1/passport/1.json');
   const solanaUrls = (urls: string[]) => urls.filter((u) => u === SOLANA_RPC).length;
+
+  /** LINK's State with its pool owner (at byte 138, after the discriminator and five fields) set to `owner`. */
+  function ownedBy(owner: string): Record<string, RecordedSolanaAccount> {
+    const accounts = { ...solanaFixtureAccounts(LINK), ...PARTY_ACCOUNTS };
+    const state = accounts[LINK_STATE]!;
+    const hex = base64ToHex(state.data);
+    return { ...accounts, [LINK_STATE]: { ...state, data: hexToBase64(hex.slice(0, 276) + toHex(base58Decode(owner)) + hex.slice(276 + 64)) } };
+  }
+  const REUSD_VAULT = '8trS7JTXGHrHmzE5UUnV1iJ11ipK3tkFZESHdeK2JETn';
+  const squadsMeta = () => all<{ key: string }>("SELECT key FROM meta WHERE key LIKE 'passport:squads:%' ORDER BY key");
+  const poolOwnerKind = (shard: Record<string, unknown> | null) =>
+    (shard as PassportShardFile | null)?.tokens.find((t) => t.id === GROUP)?.rows.find((r) => r.chain === SOLANA.chainSelector)?.single_key?.parties.find((p) => p.role === 'poolOwner')?.kind;
+
+  /** The archive, with get or put throwing for the keys `fails` names. */
+  function failingArchive(fails: { get?: (key: string) => boolean; put?: (key: string) => boolean }): R2Bucket {
+    const archive = env.ARCHIVE;
+    return {
+      get: async (key: string, ...rest: unknown[]) => {
+        if (fails.get?.(key)) throw new Error(`R2 get of ${key} failed`);
+        return (archive.get as (...a: unknown[]) => unknown)(key, ...rest);
+      },
+      put: async (key: string, ...rest: unknown[]) => {
+        if (fails.put?.(key)) throw new Error(`R2 put of ${key} failed`);
+        return (archive.put as (...a: unknown[]) => unknown)(key, ...rest);
+      },
+      head: (key: string) => archive.head(key),
+      list: (o?: R2ListOptions) => archive.list(o),
+      delete: (keys: string | string[]) => archive.delete(keys),
+    } as unknown as R2Bucket;
+  }
+  const DRY_STATE = 'passport-solana-dry/state/';
+  const DRY_FILES = 'passport-solana-dry/v1/';
+  const dryAlerts = (alerts: Harness['alerts']) => alerts.filter((a) => a.signature === 'passport-solana-dry').length;
+
+  it('caches a Squads vault party\'s multisig in meta with PASSPORT_SOLANA on', async () => {
+    // #given LINK's pool owned by reUSD's Squads vault
+    await seedPair();
+    // #when
+    await pairDay(D1, SOLANA_ON, { solana: () => ({ accounts: ownedBy(REUSD_VAULT) }) });
+    // #then
+    expect({ meta: await squadsMeta(), owner: poolOwnerKind(await readPublic('passport/1.json')) }).toEqual({ meta: [{ key: `passport:squads:${REUSD_VAULT}` }], owner: 'squads' });
+  });
+
+  it('writes no Squads vault match to D1 in a dry run that classifies a Squads vault party', async () => {
+    // #given
+    await seedPair();
+    // #when
+    await pairDay(D1, SOLANA_DRY, { solana: () => ({ accounts: ownedBy(REUSD_VAULT) }) });
+    // #then
+    expect({ meta: await squadsMeta(), owner: poolOwnerKind(await dryShard()) }).toEqual({ meta: [], owner: 'squads' });
+  });
+
+  it('reads and evaluates the EVM chains, skipping Solana, when the dry state cannot be loaded, and alerts', async () => {
+    // #given
+    await seedPair();
+    // #when
+    const { alerts, urls } = await pairDay(D1, SOLANA_DRY, { archive: failingArchive({ get: (key) => key.startsWith(DRY_STATE) }) });
+    // #then
+    expect({ ethereum: (await chainState(ETHEREUM))?.ok_day, evaluated: await meta('passport:evaluated'), solanaCalls: solanaUrls(urls), alerts: dryAlerts(alerts) }).toEqual({
+      ethereum: D1, evaluated: D1, solanaCalls: 0, alerts: 1,
+    });
+  });
+
+  it('reads and evaluates the EVM chains when the dry state cannot be saved, and alerts', async () => {
+    // #given
+    await seedPair();
+    // #when
+    const { alerts } = await pairDay(D1, SOLANA_DRY, { archive: failingArchive({ put: (key) => key.startsWith(DRY_STATE) }) });
+    // #then
+    expect({ ethereum: (await chainState(ETHEREUM))?.ok_day, evaluated: await meta('passport:evaluated'), alerted: dryAlerts(alerts) > 0 }).toEqual({ ethereum: D1, evaluated: D1, alerted: true });
+  });
+
+  it('finishes the run and alerts when the dry evaluation cannot be published', async () => {
+    // #given
+    await seedPair();
+    // #when
+    const { alerts } = await pairDay(D1, SOLANA_DRY, { archive: failingArchive({ put: (key) => key.startsWith(DRY_FILES) }) });
+    // #then
+    expect({ evaluated: await meta('passport:evaluated'), public: await solanaRows(await readPublic('passport/1.json')), alerts: dryAlerts(alerts) }).toEqual({
+      evaluated: D1, public: [{ read_on: null, unreadable: 'non-evm-chain' }], alerts: 1,
+    });
+  });
 
   it('covers AE6: with PASSPORT_SOLANA dry, the public files show Solana not readable, nothing about it is stored or posted, and the archive holds its results', async () => {
     // #given

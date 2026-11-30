@@ -101,7 +101,7 @@ export interface PartyFact {
   address: string | null;
   kind: PartyKind | 'unanswered';
   signers: number | null;
-  /** A Safe's owners, an MCMS's signers or a Squads or SPL multisig's members: the keys the signers are drawn from. */
+  /** A Safe's owners, an MCMS's signers or a Squads multisig's members: the keys the signers are drawn from. */
   keys: number | null;
 }
 
@@ -250,7 +250,7 @@ function perHour(finality: 'standard' | 'fast', limit: RateLimit, row: PassportR
 function partyKeys(classified: PartyClassification): number | null {
   if (classified.kind === 'safe') return classified.safe.owners;
   if (classified.kind === 'mcms') return classified.mcms.signers;
-  if (classified.kind === 'squads' || classified.kind === 'spl-multisig') return classified.multisig.members;
+  if (classified.kind === 'squads') return classified.multisig.members;
   return null;
 }
 

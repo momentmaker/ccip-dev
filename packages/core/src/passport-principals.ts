@@ -122,7 +122,7 @@ export const SAFE_SINGLETONS: Readonly<Record<number, readonly string[]>> = {
   7777777: [SAFE.V130_CANONICAL, SAFE.V130_EIP155, SAFE.V130_L2_CANONICAL, SAFE.V130_L2_EIP155, SAFE.V141_CANONICAL, SAFE.V141_L2_CANONICAL],
 };
 
-export type PartyKind = 'wallet' | 'delegated-wallet' | 'safe' | 'mcms' | 'timelock' | 'squads' | 'spl-multisig' | 'absent' | 'no-key' | 'unidentified';
+export type PartyKind = 'wallet' | 'delegated-wallet' | 'safe' | 'mcms' | 'timelock' | 'squads' | 'absent' | 'no-key' | 'unidentified';
 export type TimelockRole = 'proposer' | 'bypasser' | 'admin';
 
 export interface SafeFacts {
@@ -138,7 +138,7 @@ export interface McmsFacts {
   signers: number;
 }
 
-/** A Squads v4 or SPL Token multisig: `threshold` of `members` keys must sign; Squads counts only members that can vote. */
+/** A Squads v4 multisig: `threshold` of `members` keys must sign, counting only members that can vote. */
 export interface MultisigFacts {
   threshold: number;
   members: number;
@@ -168,7 +168,6 @@ export type PartyClassification =
   | { kind: 'mcms'; signers: number; mcms: McmsFacts }
   | { kind: 'timelock'; signers: number; timelock: TimelockFacts }
   | { kind: 'squads'; signers: number; multisig: MultisigFacts }
-  | { kind: 'spl-multisig'; signers: number; multisig: MultisigFacts }
   | { kind: 'absent'; signers: null }
   | { kind: 'no-key'; signers: null }
   | { kind: 'unidentified'; signers: null; reason: string };

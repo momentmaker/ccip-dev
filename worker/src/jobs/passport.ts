@@ -2,7 +2,7 @@ import {
   bySelector, ChainReadError, classifyParties, classifySolanaParties, confirmArrivals, createThrottle, dayOf, evaluateChecks, groupName, listLaneOnRamps, METHOD_VERSION, openChain, PARTY_ROLES,
   passportCorrections, passportNotesHash, planPassportPosts, postsOnConfirm, readPassportChain, readSolanaChain, SOLANA_SELECTOR, stepWireUnit, WIRE_TOKEN_POSTS, WIRE_UNREAD,
   type ArrivalItem, type ArrivalReading, type ArrivingRow, type ChainRef, type CheckResult, type CheckValue, type Correction, type DesignReason, type HttpDeps, type LaneOnRamps,
-  type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type StoredReading,
+  type PartyClassification, type PassportRow, type RawLane, type RawSettings, type Readable, type RateLimit, type RowReading, type SquadsMatch, type SquadsVaultCache, type StoredReading,
   type WireChange, type WireOutcome, type WireUnitState,
 } from '@ccip-dev/core';
 import { addressKey } from '@ccip-dev/core/addresses';
@@ -83,8 +83,9 @@ async function recordDay(c: RunContext, config: PassportConfig): Promise<void> {
   }
   if (now.getUTCHours() < START_HOUR_UTC) return;
 
-  const dry = config.solana === 'dry' ? await passportStore.loadSolanaDryState(c.env.ARCHIVE, today) : null;
-  const tried = await readChains(c, await chainsToRead(c, today, config.solana, dry), today, dry);
+  const dry = config.solana === 'dry' ? await loadSolanaDry(c, today) : null;
+  const solana: SolanaMode = config.solana === 'dry' && dry === null ? 'off' : config.solana;
+  const tried = await readChains(c, await chainsToRead(c, today, solana, dry), today, dry);
   const untried = dry === null ? tried : tried.filter((ch) => ch.reader.family !== 'solana');
   if (untried.length > 0 && now.getUTCHours() < CLOSE_HOUR_UTC) return;
   await publishPassport(c, await evaluateDay(c, day));
@@ -93,7 +94,39 @@ async function recordDay(c: RunContext, config: PassportConfig): Promise<void> {
   if (untried.length > 0) {
     await c.alert('passport-incomplete', `The Passport reading for ${today} was evaluated incomplete at ${now.getUTCHours()}:00 UTC; not read: ${untried.map((ch) => ch.ref.name).join(', ')}`);
   }
-  await publishSolanaDry(c, day, dry);
+  if (solana === 'dry') await publishSolanaDry(c, day, dry);
+}
+
+const SOLANA_DRY_ALERT = 'passport-solana-dry';
+
+/** A dry state that cannot be loaded leaves Solana unread this run; the EVM chains and the public day go on. */
+async function loadSolanaDry(c: RunContext, today: string): Promise<passportStore.SolanaDryState | null> {
+  try {
+    return await passportStore.loadSolanaDryState(c.env.ARCHIVE, today);
+  } catch (err) {
+    await c.alert(SOLANA_DRY_ALERT, `Passport could not load Solana's dry state for ${today}, so Solana is not read this run: ${messageOf(err)}`);
+    return null;
+  }
+}
+
+/** A dry state that cannot be saved loses only Solana's dry reading; the EVM chains and the public day go on. */
+async function saveSolanaDry(c: RunContext, state: passportStore.SolanaDryState): Promise<void> {
+  try {
+    await passportStore.saveSolanaDryState(c.env.ARCHIVE, state);
+  } catch (err) {
+    await c.alert(SOLANA_DRY_ALERT, `Passport could not save Solana's dry state for ${state.day}: ${messageOf(err)}`);
+  }
+}
+
+/** KTD5: a dry run writes nothing to D1, so the Squads vault matches it finds last only for the run. */
+function runSquadsVaultCache(): SquadsVaultCache {
+  const matches = new Map<string, SquadsMatch>();
+  return {
+    get: async (vault) => matches.get(vault) ?? null,
+    put: async (vault, match) => {
+      matches.set(vault, match);
+    },
+  };
 }
 
 /** The launch watermark. The first run with PASSPORT on clears whatever a dry run stored and starts the record (KTD20). */
@@ -250,14 +283,14 @@ async function readEvmChain(deps: HttpDeps, reader: Extract<ChainReader, { famil
 
 /**
  * Solana, one snapshot per account batch (KTD8); its lanes are the chain configs found for every other chain the chains
- * table holds (KTD11). Null for a reading dated before today. Squads vault matches are cached in meta (KTD9).
+ * table holds (KTD11). Null for a reading dated before today. Squads vault matches go to `squads` (KTD9).
  */
-async function readSolana(c: RunContext, deps: HttpDeps, reader: Extract<ChainReader, { family: 'solana' }>, { chain, tokens, today }: ReadInput): Promise<ChainReading | null> {
+async function readSolana(deps: HttpDeps, reader: Extract<ChainReader, { family: 'solana' }>, squads: SquadsVaultCache, { chain, tokens, today }: ReadInput): Promise<ChainReading | null> {
   const remoteChains = [...chain.refs.values()].filter((ref) => ref.selector !== SOLANA_SELECTOR).map((ref) => ({ selector: ref.selector, family: ref.family }));
   const reading = await readSolanaChain(deps, reader.rpcUrl, { tokens, remoteChains });
   if (reading.readOn !== today) return null;
   const addresses = readRows(reading.readings).flatMap((r) => partyAddresses(r.settings));
-  const parties = await classifySolanaParties(deps, reader, addresses, passportStore.squadsVaultCache(c.env.DB));
+  const parties = await classifySolanaParties(deps, reader, addresses, squads);
   return { readOn: reading.readOn, readings: reading.readings, parties, lastBlock: reading.slot, transport: null };
 }
 
@@ -291,7 +324,8 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
   try {
     const tokens = await passportStore.listedTokens(db, ref.selector, listedSince(c));
     const input: ReadInput = { chain, tokens, onRamps, today };
-    const read = reader.family === 'evm' ? await readEvmChain(deps, reader, input) : await readSolana(c, deps, reader, input);
+    const squads = toDryState !== null ? runSquadsVaultCache() : passportStore.squadsVaultCache(db);
+    const read = reader.family === 'evm' ? await readEvmChain(deps, reader, input) : await readSolana(deps, reader, squads, input);
     if (read === null) return 'retry';
     if (pastLimit()) throw overLimit();
 
@@ -304,7 +338,7 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
       const fresh = new Set(rows.map((r) => r.address));
       toDryState.rows = [...toDryState.rows.filter((r) => !fresh.has(r.address)), ...rows];
       toDryState.chain = chainState;
-      await passportStore.saveSolanaDryState(c.env.ARCHIVE, toDryState);
+      await saveSolanaDry(c, toDryState);
     } else {
       const stored = await passportStore.storedReadings(db, ref.selector);
       const writes = rows.map((r) => rowWrite(ref.selector, r.address, r.reading, stored.get(r.address)?.reading ?? null));
@@ -325,7 +359,7 @@ async function readChain(c: RunContext, chain: ReadableChain, onRamps: Readonly<
     };
     if (toDryState !== null) {
       toDryState.chain = failed;
-      await passportStore.saveSolanaDryState(c.env.ARCHIVE, toDryState);
+      await saveSolanaDry(c, toDryState);
     } else {
       await passportStore.saveChainState(db, failed);
     }
@@ -571,10 +605,19 @@ async function evaluateDay(c: RunContext, input: DayInput): Promise<Publication>
 /**
  * KTD5: with PASSPORT_SOLANA dry, the day's results as they would be with Solana read, from the stored rows and the
  * archive's Solana readings, published to the archive. It writes nothing to D1: no wire state steps, no arrival, log or
- * post record is written. `dry` is the state this run already loaded, or null to load it.
+ * post record is written. `dry` is the state this run already loaded, or null to load it. A failure here is alerted,
+ * never thrown: the day's production state is already written.
  */
 async function publishSolanaDry(c: RunContext, input: DayInput, dry: passportStore.SolanaDryState | null): Promise<void> {
   if (input.config.solana !== 'dry') return;
+  try {
+    await evaluateSolanaDry(c, input, dry);
+  } catch (err) {
+    await c.alert(SOLANA_DRY_ALERT, `Passport could not publish Solana's dry evaluation for ${input.today}: ${messageOf(err)}`);
+  }
+}
+
+async function evaluateSolanaDry(c: RunContext, input: DayInput, dry: passportStore.SolanaDryState | null): Promise<void> {
   const state = dry ?? (await passportStore.loadSolanaDryState(c.env.ARCHIVE, input.today));
   const dryReadings = new Map(state.rows.map((r) => [rowKey(SOLANA_SELECTOR, r.address), r.reading]));
   const { refs, listed, delisted, storedUnits } = await loadDayRows(c, input.today, true, dryReadings);

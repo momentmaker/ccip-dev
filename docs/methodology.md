@@ -344,8 +344,10 @@ from chain once a day, and every result carries the date of its reading.
   way, to a depth of three. The zero address means the party is absent; the burn address means no key. Anything else
   is a contract ccip.dev cannot identify.
 - **How a party is read on Solana:** the all-zero key `11111111111111111111111111111111` means the party is absent. A key
-  on the ed25519 curve that has no account, or a plain System account, is a wallet. An SPL Token multisig counts its m
-  of n. A Squads v4 vault counts its multisig's threshold over the members allowed to vote. ccip.dev finds the multisig
+  on the ed25519 curve that has no account, or a plain System account, is a wallet. An SPL Token multisig is
+  unidentified: only the SPL Token program checks its m of n. The pool programs, the router and the upgradeable loader
+  check only that the stored address signed, so for them the role is held by the key the account was created at, or by
+  nobody. A Squads v4 vault counts its multisig's threshold over the members allowed to vote. ccip.dev finds the multisig
   in the vault's recent transactions and proves it by deriving the vault from it. A vault whose multisig is not found
   is unidentified. So is a multisig with a config authority, because that key can change the members and threshold
   alone. Chainlink's Solana timelock takes the weakest of its proposers, bypassers and admins (the config's owner and
@@ -463,8 +465,9 @@ from chain once a day, and every result carries the date of its reading.
   signers, where method 1 read it as not readable.
 - 2026-11-30: method 3. Solana is read. Its parties are the pool owner, the rate-limit admin, the registry
   administrator and the pool program's upgrade authority, counted like a proxy admin. The mint authority is not a party.
-  Recognised: wallets, SPL Token multisigs, Squads v4 vaults whose multisig has no config authority, and Chainlink's
-  Solana timelock and MCMS instances pinned from mainnet on 2026-11-29. Solana pool types: BurnMint, LockRelease, CCTP,
+  Recognised: wallets, Squads v4 vaults whose multisig has no config authority, and Chainlink's
+  Solana timelock and MCMS instances pinned from mainnet on 2026-11-29. An SPL Token multisig as a party is unidentified,
+  because its m of n binds only SPL Token instructions. Solana pool types: BurnMint, LockRelease, CCTP,
   Lombard and an issuer's own program with the standard layout. Pool pointers compare addresses across chain families
   by their bytes. EVM results are unchanged, and each Solana result's first reading is its baseline.
 

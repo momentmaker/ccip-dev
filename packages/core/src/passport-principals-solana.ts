@@ -42,7 +42,11 @@ const MCM_IDS = [
 ];
 
 const SPL_MULTISIG_BYTES = 355;
-const SPL_MAX_SIGNERS = 11;
+/**
+ * Only SPL Token checks an SPL multisig's m of n. The pool programs, the router and the upgradeable loader check only
+ * that the stored address signed, so for them the role is held by the account's own keypair, or by nobody.
+ */
+const SPL_MULTISIG = unidentified('an SPL Token multisig, whose m of n binds only SPL Token instructions; any other program sees the single key it was created at');
 const ACCESS_LIST_SLOTS = 64;
 const SQUADS_VOTE = 2;
 const VAULT_INDEXES = 256;
@@ -113,13 +117,6 @@ const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(
 async function readAccounts(ctx: Context, keys: readonly string[]): Promise<Map<string, SolanaAccount | null>> {
   const { accounts } = await getAccountsBatched(ctx.deps, ctx.endpoints.rpcUrl, keys);
   return new Map(keys.map((key, n) => [key, accounts[n]!]));
-}
-
-/** SPL Token's Multisig: m, n, is_initialized, then eleven signer slots. */
-function splMultisig(data: Uint8Array): Identity {
-  const [m, n, initialized] = [data[0]!, data[1]!, data[2]!];
-  if (initialized !== 1 || m < 1 || m > n || n > SPL_MAX_SIGNERS) return unidentified(`an SPL Token multisig whose m ${m}, n ${n} and initialized flag ${initialized} are not a working multisig`);
-  return { kind: 'spl-multisig', signers: m, multisig: { threshold: m, members: n } };
 }
 
 interface SquadsMultisig {
@@ -290,7 +287,7 @@ async function identifyAll(ctx: Context, addresses: readonly string[], known: Ma
   const offCurve: string[] = [];
   for (const address of addresses) {
     const account = accounts.get(address) ?? null;
-    if (account !== null && TOKEN_PROGRAMS.has(account.owner) && account.data.length === SPL_MULTISIG_BYTES) known.set(address, splMultisig(account.data));
+    if (account !== null && TOKEN_PROGRAMS.has(account.owner) && account.data.length === SPL_MULTISIG_BYTES) known.set(address, SPL_MULTISIG);
     else if (account !== null && account.owner === SQUADS_V4) known.set(address, unidentified('a Squads account, which acts only through its vaults'));
     else if (account !== null && account.owner !== SOLANA_SYSTEM_PROGRAM) known.set(address, unidentified(`an account owned by the program ${account.owner}`));
     else if (isOnCurve(pubkeyBytes(address))) known.set(address, { kind: 'wallet', signers: 1 });
@@ -321,7 +318,7 @@ function resolve(address: string, level: number, above: readonly string[], known
 
 /**
  * Classifies the distinct party addresses of the Solana chain, each read once: the default key is absent; an SPL Token
- * multisig counts m of n; a system-owned on-curve key is a wallet; a pinned Chainlink timelock signer resolves its
+ * multisig is unidentified, as its m of n binds only SPL Token; a system-owned on-curve key is a wallet; a pinned Chainlink timelock signer resolves its
  * proposers, bypassers and admins to a depth of three, and a pinned MCM signer counts its root quorum's fewest signers;
  * any other off-curve key with no program is tried as a Squads vault (KTD9); everything else is unidentified. The mint
  * and freeze authorities are never passed here (R7). Keys keep their base58 case (addressKey). A ChainReadError from
