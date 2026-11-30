@@ -1144,6 +1144,20 @@ describe('runPassport on Solana', () => {
     expect({ solana: (await chainState(SOLANA))?.ok_day, ethereumCalls: urls.filter((u) => u === RPC[ETHEREUM.name]).length }).toEqual({ solana: D1, ethereumCalls: 0 });
   });
 
+  it('publishes a Solana row\'s pool State account with the program that owns it', async () => {
+    // #given
+    await seedPair();
+    // #when
+    await pairDay(D1, SOLANA_ON);
+    // #then
+    const shard = (await readPublic('passport/1.json')) as PassportShardFile;
+    const rows = shard.tokens.find((t) => t.id === GROUP)!.rows.map((r) => ({ chain: r.chain, pool: r.pool, program: r.pool_program }));
+    expect(rows).toEqual([
+      { chain: SOLANA.chainSelector, pool: LINK_STATE, program: LINK.poolProgram },
+      { chain: ETHEREUM.chainSelector, pool: BURN_MINT.pool, program: undefined },
+    ]);
+  });
+
   it('shows a Solana row whose registry entry names no pool with no pool', async () => {
     // #given a mint the registry program holds no entry for
     await seedPair();

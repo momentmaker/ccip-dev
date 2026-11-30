@@ -1,8 +1,8 @@
-import { PassportIndexFileSchema, PassportShardFileSchema, PassportSingleKeySchema, type PassportChainRow, type PassportIndexFile, type PassportLane, type PassportToken } from '@ccip-dev/core/public-passport';
+import { PassportChainRowSchema, PassportIndexFileSchema, PassportShardFileSchema, PassportSingleKeySchema, type PassportChainRow, type PassportIndexFile, type PassportLane, type PassportToken } from '@ccip-dev/core/public-passport';
 import { describe, expect, it } from 'vitest';
 import { filterPassportRows } from '../src/lib/passport-filter';
 import {
-  passportContact, passportIndexView, passportLog, passportNavItems, passportPage, passportPaths, passportShardNames, passportTitles, reasonNote, resultChip,
+  passportContact, passportIndexView, passportLog, passportNavItems, passportPage, passportPaths, passportShardNames, passportTitles, reasonNote, resultChip, svmChains,
 } from '../src/lib/passport';
 import indexJson from './fixtures/passport/passport.json';
 import shard0Json from './fixtures/passport/passport-0.json';
@@ -24,10 +24,11 @@ const NAMES = new Map([
   ['8481857512324358265', 'Ronin'],
   ['11344663589394136015', 'BNB Chain'],
 ]);
+const SVM = svmChains([{ selector: SOLANA, name: 'solana-mainnet', family: 'SVM' }, { selector: ETHEREUM, name: 'ethereum-mainnet', family: 'EVM' }], { 'solana-mainnet': 'https://solscan.io', 'ethereum-mainnet': 'https://eth.blockscout.com' });
 const BMT = SHARD_0.tokens.find((t) => t.id === '0e5901c9-23ca-5cde-b023-63d82251fe7f')!;
 const CLEAR = SHARD_3.tokens[0]!;
 const PAGE_URL = 'https://ccip.dev/passport/0e5901c9-23ca-5cde-b023-63d82251fe7f/';
-const page = (token: PassportToken, day = '2026-11-26') => passportPage(token, { names: NAMES, day, pageUrl: PAGE_URL });
+const page = (token: PassportToken, day = '2026-11-26') => passportPage(token, { names: NAMES, svm: SVM, day, pageUrl: PAGE_URL });
 const rowOn = (token: PassportToken, chain: string) => token.rows.find((r) => r.chain === chain)!;
 const withRow = (token: PassportToken, chain: string, patch: Partial<PassportChainRow>): PassportToken => ({ ...token, rows: token.rows.map((r) => (r.chain === chain ? { ...r, ...patch } : r)) });
 let nextId = 0;
@@ -353,7 +354,7 @@ describe('a token page', () => {
 
   it('covers AE7: shows a statement under its log entry once the result it answered has changed', () => {
     // #when
-    const entry = passportLog(BMT, NAMES).find((e) => e.kind === 'statement')!;
+    const entry = passportLog(BMT, NAMES, SVM).find((e) => e.kind === 'statement')!;
     // #then
     expect([entry.label, entry.text, entry.statement]).toEqual([
       'Team statement',
@@ -369,7 +370,7 @@ describe('the passport log', () => {
     const [first, setting, reclassified, correction] = BMT.log.filter((e) => e.kind !== 'statement');
     const token = { ...BMT, log: [correction!, setting!, reclassified!, first!] };
     // #when
-    const log = passportLog(token, NAMES);
+    const log = passportLog(token, NAMES, SVM);
     // #then
     expect(log.map((e) => [e.day, e.label])).toEqual([
       ['2026-11-24', 'First reading'],
@@ -381,7 +382,7 @@ describe('the passport log', () => {
 
   it('says what each entry changed in plain words', () => {
     // #when
-    const log = passportLog({ ...BMT, log: BMT.log.filter((e) => e.kind !== 'statement') }, NAMES);
+    const log = passportLog({ ...BMT, log: BMT.log.filter((e) => e.kind !== 'statement') }, NAMES, SVM);
     // #then
     expect(log.map((e) => e.text)).toEqual([
       'First reading on Ethereum',
@@ -395,7 +396,91 @@ describe('the passport log', () => {
     // #given
     const token = { ...BMT, log: [{ day: '2026-11-26', chain: ETHEREUM, address: rowOn(BMT, ETHEREUM).address, kind: 'pool-replaced' as const, setting: 'pool', from: '0xe25a97e9e2f1eeee81d4a7986a018ac3ae8d857b', to: '0x00000000000000000000000000000000000000d9' }] };
     // #then
-    expect(passportLog(token, NAMES).map((e) => [e.label, e.text])).toEqual([['Pool replaced', 'Pool on Ethereum: 0xe25a…857b to 0x0000…00d9']]);
+    expect(passportLog(token, NAMES, SVM).map((e) => [e.label, e.text])).toEqual([['Pool replaced', 'Pool on Ethereum: 0xe25a…857b to 0x0000…00d9']]);
+  });
+});
+
+describe('a Solana row', () => {
+  const MINT = 'LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L';
+  const STATE = 'Gu68eAsbqHG8Jx6yLPWu3JDZEdCUzTFnrTCeRQKEy1br';
+  const PROGRAM = '41FGToCmdaWa1dgZLKFAjvmx6e6AjVTX7SVRibvsMGVB';
+  const SQUADS = 'SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf';
+  const SPL = 'A8JPtC8mYrZKvainsrr3cGhTcoBeUV2vd8SXun55in3u';
+  const TIMELOCK = 'DoajfR5tK24xVw51fWcawUZWhAXD8yrBJVacc13neVQA';
+  const party = (role: string, kind: string, address: string | null, signers: number | null, keys: number | null) => ({ role, address, kind, signers, keys });
+  const ethereum = rowOn(BMT, ETHEREUM);
+  const solanaRow = PassportChainRowSchema.parse({
+    ...ethereum,
+    chain: SOLANA,
+    address: MINT,
+    pool: STATE,
+    pool_program: PROGRAM,
+    unreadable: null,
+    single_key: {
+      ...ethereum.single_key!,
+      value: 'clear',
+      reason: 'multi-signer',
+      pool_type: 'BurnMint 1.6',
+      parties: [
+        party('poolOwner', 'squads', SQUADS, 3, 5),
+        party('registryAdministrator', 'spl-multisig', SPL, 1, 2),
+        party('rateLimitAdmin', 'absent', null, null, null),
+        party('proxyAdmin', 'timelock', TIMELOCK, 3, null),
+      ],
+      decided_by: [],
+    },
+    lanes: [],
+  });
+  const token = withRow(BMT, SOLANA, solanaRow);
+  const section = () => page(token).sections.find((s) => s.chain === SOLANA && s.address === MINT)!;
+
+  it('is accepted by the schema with its base58 token, pool, pool program and parties unchanged', () => {
+    // #then
+    expect([solanaRow.address, solanaRow.pool, solanaRow.pool_program, solanaRow.single_key!.parties.map((p) => p.address)]).toEqual([MINT, STATE, PROGRAM, [SQUADS, SPL, null, TIMELOCK]]);
+  });
+
+  it('names a Squads and an SPL multisig by their signers, and the program\'s upgrade authority in the proxy admin slot', () => {
+    // #then
+    expect(section().singleKey!.parties.map((p) => `${p.role}: ${p.kind}`)).toEqual([
+      'Pool owner: Squads, 3 of 5 members',
+      'Token admin in the registry: SPL multisig, 1 of 2 signers',
+      'Rate-limit admin: none set',
+      'Upgrade authority: timelock, weakest member needs 3 signers',
+    ]);
+  });
+
+  it('links the token, the pool, the pool program and every party to their Solscan account pages', () => {
+    // #when
+    const s = section();
+    // #then
+    expect([s.addressHref, s.poolHref, s.poolProgram, s.poolProgramHref, s.singleKey!.parties[0]!.href]).toEqual([
+      `https://solscan.io/account/${MINT}`,
+      `https://solscan.io/account/${STATE}`,
+      PROGRAM,
+      `https://solscan.io/account/${PROGRAM}`,
+      `https://solscan.io/account/${SQUADS}`,
+    ]);
+  });
+
+  it('keeps the CCIP Explorer link and the proxy admin label on an EVM row', () => {
+    // #when
+    const s = page(token).sections.find((x) => x.chain === ETHEREUM)!;
+    // #then
+    expect([s.addressHref, s.poolProgram, s.singleKey!.parties.at(-1)!.role]).toEqual([`https://ccip.chain.link/address/${ethereum.address}`, null, 'Proxy admin']);
+  });
+
+  it('logs a change of the upgrade authority under that name', () => {
+    // #given
+    const change = { day: '2026-11-26', chain: SOLANA, address: MINT, kind: 'setting' as const, setting: 'parties.proxyAdmin', from: { state: 'address', address: TIMELOCK }, to: { state: 'absent' } };
+    // #then
+    expect(passportLog({ ...token, log: [change] }, NAMES, SVM).map((e) => e.text)).toEqual(['Upgrade authority on Solana: Doaj…eVQA to none']);
+  });
+});
+
+describe('the non-evm-chain note', () => {
+  it('says the chain is not read yet, without "EVM chains only"', () => {
+    // #then
+    expect(reasonNote('non-evm-chain')).not.toMatch(/EVM chains only/);
   });
 });
 

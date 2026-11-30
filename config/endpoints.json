@@ -97,6 +97,7 @@
     "plume-mainnet": "https://explorer.plume.org",
     "polkadot-mainnet-astar": "https://blockscout.com/astar",
     "rootstock-mainnet": "https://rootstock.blockscout.com",
+    "solana-mainnet": "https://solscan.io",
     "soneium-mainnet": "https://soneium.blockscout.com",
     "tac-mainnet": "https://tac.blockscout.com"
   },

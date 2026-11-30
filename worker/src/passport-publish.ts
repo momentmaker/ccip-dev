@@ -189,6 +189,12 @@ function poolOf(stored: passportStore.StoredRow | undefined): string | null {
   return ZERO_ADDRESS.test(pool) || pool === SOLANA_NO_KEY ? null : pool;
 }
 
+/** Solana rows only: an EVM row has no pool program, so its published row carries no such key. */
+function poolProgramOf(stored: passportStore.StoredRow | undefined): { pool_program?: string } {
+  const program = stored?.reading ? passportStore.readingOf(stored)!.settings.poolProgram : undefined;
+  return program === undefined ? {} : { pool_program: program };
+}
+
 type Beside = (result: CheckResult) => PassportStatementView[];
 
 const resultFields = (r: CheckResult, beside: Beside) => ({
@@ -225,6 +231,7 @@ function chainRow(row: PublishRow, results: readonly CheckResult[], beside: Besi
     chain,
     address,
     pool: poolOf(row.stored),
+    ...poolProgramOf(row.stored),
     read_on: row.stored?.read_day ?? null,
     delisted_on: row.delistedOn,
     unreadable: row.design,

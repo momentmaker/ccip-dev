@@ -84,11 +84,15 @@ export const PassportLaneSchema = z.object({
   pointers: z.array(PassportPointerSchema),
 });
 
-/** One registry row. A row "no longer listed" since `delisted_on` has no results; `read_on` is its last reading's day. */
+/**
+ * One registry row. A row "no longer listed" since `delisted_on` has no results; `read_on` is its last reading's day.
+ * A Solana row's `pool` is the pool's State account and `pool_program` the program that owns it; EVM rows have no `pool_program`.
+ */
 export const PassportChainRowSchema = z.object({
   chain: z.string(),
   address: z.string(),
   pool: z.string().nullable(),
+  pool_program: z.string().optional(),
   read_on: z.string().nullable(),
   delisted_on: z.string().nullable(),
   unreadable: z.enum(DESIGN_REASONS).nullable(),
