@@ -38,6 +38,7 @@ export * from './peg';
 export * from './peg-episodes';
 export * from './peg-live';
 export * from './passport-read';
+export * from './passport-read-solana';
 export * from './passport-principals';
 export * from './passport-wire';
 export * from './passport-checks';

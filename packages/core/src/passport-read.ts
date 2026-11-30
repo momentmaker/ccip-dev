@@ -134,8 +134,10 @@ export interface RawSettings {
   token: string;
   administrator: string;
   pendingAdministrator: string;
-  /** The registry's pool for the token; the zero address when none is set. */
+  /** The registry's pool for the token; the zero address when none is set (on Solana, the all-zero key `11111111111111111111111111111111`). */
   pool: string;
+  /** Solana only: the program that owns `pool`, the pool's State account (KTD4); its upgrade authority is `parties.proxyAdmin`. */
+  poolProgram?: string;
   poolType: Readable<PoolType>;
   parties: Parties;
   /** null when the pool's getter answers that it has no hooks contract. */

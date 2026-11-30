@@ -73,9 +73,16 @@ export function getGenesisHash(deps: HttpDeps, rpcUrl: string): Promise<string> 
   return call(deps, rpcUrl, 'getGenesisHash', [], z.string());
 }
 
-/** Up to 100 accounts at finalized commitment, in key order. */
-export async function getMultipleAccounts(deps: HttpDeps, rpcUrl: string, keys: readonly string[]): Promise<SolanaAccounts> {
-  const answer = await call(deps, rpcUrl, 'getMultipleAccounts', [keys, { encoding: 'base64', commitment: COMMITMENT }], MultipleAccounts);
+/** A byte range of each account's data, so a large account (a program's code) is never downloaded whole. */
+export interface DataSlice {
+  offset: number;
+  length: number;
+}
+
+/** Up to 100 accounts at finalized commitment, in key order; with `dataSlice`, only that range of each account's data. */
+export async function getMultipleAccounts(deps: HttpDeps, rpcUrl: string, keys: readonly string[], dataSlice?: DataSlice): Promise<SolanaAccounts> {
+  const config = { encoding: 'base64', commitment: COMMITMENT, ...(dataSlice === undefined ? {} : { dataSlice }) };
+  const answer = await call(deps, rpcUrl, 'getMultipleAccounts', [keys, config], MultipleAccounts);
   return {
     slot: answer.context.slot,
     accounts: answer.value.map((a) => (a === null ? null : { owner: a.owner, lamports: a.lamports, executable: a.executable, data: Uint8Array.from(atob(a.data[0]), (c) => c.charCodeAt(0)) })),

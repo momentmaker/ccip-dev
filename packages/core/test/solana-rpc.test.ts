@@ -55,6 +55,15 @@ describe('getMultipleAccounts', () => {
     expect(node.requests[0]!.params).toEqual([[LINK_MINT, MISSING], { encoding: 'base64', commitment: 'finalized' }]);
   });
 
+  it('asks for only the given slice of each account when a data slice is passed', async () => {
+    // #given a node holding the LINK mint
+    const node = solanaNode({ getMultipleAccounts: [accountsAnswer] });
+    // #when its first 45 bytes are fetched
+    await getMultipleAccounts(depsWith(node.route), RPC, [LINK_MINT, MISSING], { offset: 0, length: 45 });
+    // #then the request carries the slice
+    expect(node.requests[0]!.params).toEqual([[LINK_MINT, MISSING], { encoding: 'base64', commitment: 'finalized', dataSlice: { offset: 0, length: 45 } }]);
+  });
+
   it('succeeds after backing off from an HTTP 429', async () => {
     // #given a node that rate-limits once, asking for a 2 s wait
     const node = solanaNode({ getMultipleAccounts: [{ status: 429, headers: { 'retry-after': '2' } }, accountsAnswer] });
