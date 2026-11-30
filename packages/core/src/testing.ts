@@ -401,7 +401,7 @@ export function pegRpc(over: Partial<Record<number, string>> = {}): FakeRoute {
 
 /** A recorded call's answer: its return data, a revert, or an out-of-gas error that also fails any aggregate3 batch holding it. */
 export type RecordedCall = `0x${string}` | 'revert' | 'burn';
-export type EvmHiccup = 403 | 429 | 500 | 503 | { status: 429 | 503; retryAfter: string } | 'timeout' | 'header not found' | 'unknown state';
+export type EvmHiccup = 403 | 429 | 500 | 503 | { status: 429 | 503; retryAfter: string } | 'timeout' | 'header not found' | 'unknown state' | 'limit exceeded';
 
 export interface FakeEvmChainOptions {
   chainId: number;
@@ -418,11 +418,18 @@ export interface FakeEvmChainOptions {
   code?: Record<string, string>;
   /** Storage words by `${address}:${slot}`, an unset slot reading zero; or a node that refuses eth_getStorageAt. */
   storage?: Record<string, string> | 'unsupported';
+  /**
+   * eth_getProof storage roots by address, an unrecorded address answering the empty trie's root; 'malformed' answers a
+   * proof with no storageHash. Or a node that does not have eth_getProof.
+   */
+  storageRoots?: Record<string, string | 'malformed'> | 'unsupported';
 }
 
 export type FakeEvmChain = FakeRoute & { requests: { method: string; params: unknown[] }[] };
 
 export const evmCallKey = (to: string, data: string) => `${to.toLowerCase()}:${data.toLowerCase()}`;
+
+const EMPTY_TRIE_ROOT = '0x56e81f171bcc55a6ff8345e692c0f86e5b48e01b996cadc001622fb5e363b421';
 
 const abiWord = (n: number | bigint) => BigInt(n).toString(16).padStart(64, '0');
 
@@ -477,6 +484,7 @@ export function fakeEvmChain(opts: FakeEvmChainOptions): FakeEvmChain {
     const error = (code: number, message: string) => jsonResponse({ jsonrpc: '2.0', id: body.id, error: { code, message } });
     if (hiccup === 'header not found') return error(-32000, hiccup);
     if (hiccup === 'unknown state') return error(-32000, 'Unknown state: the block state is not available');
+    if (hiccup === 'limit exceeded') return error(-32005, hiccup);
     switch (body.method) {
       case 'eth_chainId':
         return result(`0x${opts.chainId.toString(16)}`);
@@ -494,6 +502,12 @@ export function fakeEvmChain(opts: FakeEvmChainOptions): FakeEvmChain {
       case 'eth_getStorageAt': {
         if (opts.storage === 'unsupported') return error(-32601, 'the method eth_getStorageAt does not exist/is not available');
         return result(opts.storage?.[`${String(body.params[0]).toLowerCase()}:${String(body.params[1]).toLowerCase()}`] ?? `0x${abiWord(0)}`);
+      }
+      case 'eth_getProof': {
+        if (opts.storageRoots === 'unsupported') return error(-32601, 'the method eth_getProof does not exist/is not available');
+        const address = String(body.params[0]).toLowerCase();
+        const root = opts.storageRoots?.[address] ?? EMPTY_TRIE_ROOT;
+        return result(root === 'malformed' ? { address, storageProof: [] } : { address, storageHash: root, storageProof: [] });
       }
       case 'eth_call': {
         const { to, data } = body.params[0] as { to: string; data: string };

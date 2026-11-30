@@ -1,5 +1,5 @@
 {
-  "methodVersion": 3,
+  "methodVersion": 4,
   "results": {
     "ethereum/0x44835bbba9d40deda9b64858095ecfb2693c9449": {
       "kind": "timelock",
@@ -89,7 +89,7 @@
     "ethereum/0xf433c2a2d6facecdd9edd7b8ce9ceaab96f41866": {
       "kind": "unidentified",
       "signers": null,
-      "reason": "a Safe 1.3.0 L2 with an enabled module 0xed5bd8416d59b05dd643f334dc9c858abe67b973, which can act without the owners"
+      "reason": "a Safe 1.3.0 L2 whose reviewed module 0xed5bd8416d59b05dd643f334dc9c858abe67b973 has code other than a clone of its reviewed mastercopy 0x9646fdad06d3e24444381f44362a3b0eb343d337"
     },
     "ethereum/0xd48ea6df9d3cdb6e3a68fb12fa6c62f66e2d9a38": {
       "kind": "unidentified",
@@ -142,6 +142,19 @@
       "mcms": {
         "rootQuorum": 3,
         "signers": 68
+      }
+    },
+    "magpie/0xf433c2a2d6facecdd9edd7b8ce9ceaab96f41866": {
+      "kind": "safe",
+      "signers": 3,
+      "safe": {
+        "singleton": "0x3e5c63644e683549055b9be8653de26e0b4cd36e",
+        "release": "1.3.0 L2",
+        "threshold": 3,
+        "owners": 7,
+        "modules": [
+          "0xed5bd8416d59b05dd643f334dc9c858abe67b973"
+        ]
       }
     },
     "zksync/0xabb7f1aac7099a9643850a28522ebfc877f5cdc6": {

@@ -14,7 +14,7 @@ import {
   type RateLimitResult,
   type SingleKeyResult,
 } from '../src/passport-checks';
-import { METHOD_VERSION, type PartyClassification } from '../src/passport-principals';
+import { METHOD_VERSION, type PartyClassification, type ReviewedModules } from '../src/passport-principals';
 import { SOLANA_POOL_TYPES, STANDARD_POOL_TYPES, readPassportChain, type RateLimit, type RawLane, type RawSettings, type Readable } from '../src/passport-read';
 import { evmCallKey, fakeEvmChain, fakeFetch, type RecordedCall } from '../src/testing';
 import { addressKey, sameAddress } from '../src/addresses';
@@ -248,6 +248,60 @@ describe('single-key check', () => {
 
   it('flags two wallets on Base that own the pool and administer the token', async () => {
     expect(singleKeyOf(evaluate([await fixtureRow(hooks200)]), hooks200.token)).toMatchObject({ value: 'flagged', facts: { decidedBy: ['poolOwner', 'registryAdministrator', 'hooksOwner'] } });
+  });
+});
+
+describe('single-key check: a Safe that counts through reviewed modules (R4)', () => {
+  const MODULE = '0xed5bd8416d59b05dd643f334dc9c858abe67b973';
+  const REGISTRY = '0xb22764f98dd05c789929716d677382df22c05cb6';
+  const HOOKS = '0x4040404040404040404040404040404040404040';
+  const OTHER_SAFE = '0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a';
+  const CHAINS = { [ETHEREUM]: { chainId: 1, tokenAdminRegistry: REGISTRY } };
+  const MODULE_SAFE: PartyClassification = { kind: 'safe', signers: 3, safe: { singleton: '0x3e5c63644e683549055b9be8653de26e0b4cd36e', release: '1.3.0 L2', threshold: 3, owners: 7, modules: [MODULE] } };
+  const pinned = (targets: string[]): ReviewedModules => ({
+    1: { [MODULE]: { mastercopy: '0x9646fdad06d3e24444381f44362a3b0eb343d337', storageRoot: `0x${'ab'.repeat(32)}`, reviewBlock: 1, reviewDate: '2026-11-30', targets } },
+  });
+  const governed = (token: string, pool: string, over: Partial<RawSettings> = {}, parties: Record<string, PartyClassification> = {}) =>
+    readRow(ETHEREUM, settings(token, pool, [], over), { [MULTISIG]: MODULE_SAFE, ...parties });
+  const withModules = (rows: PassportRow[], targets: string[]) => evaluate(rows, { chains: CHAINS, reviewedModules: pinned(targets) });
+
+  it('AE3: gives "not readable (party-unidentified)" to a row whose pool is a target of its Safe\'s module, naming the Safe\'s roles', () => {
+    expect(singleKeyOf(withModules([governed(A_TOKEN, A_POOL)], [A_POOL]), A_TOKEN)).toMatchObject({
+      value: 'not readable',
+      reason: 'party-unidentified',
+      facts: { decidedBy: ['poolOwner', 'registryAdministrator'] },
+    });
+  });
+
+  it('AE3: keeps clear a second row the same Safe governs whose contracts are not targets', () => {
+    const results = withModules([governed(A_TOKEN, A_POOL), governed(B_TOKEN, B_POOL)], [A_POOL]);
+    expect(singleKeyOf(results, B_TOKEN)).toMatchObject({ value: 'clear', reason: 'multi-signer' });
+  });
+
+  it('gives "not readable (party-unidentified)" when another party of the row is a target', () => {
+    const row = governed(A_TOKEN, A_POOL, { parties: { ...settings(A_TOKEN, A_POOL, []).parties, rateLimitAdmin: { state: 'address', address: OTHER_SAFE } } }, { [OTHER_SAFE]: SAFE_2_OF_3 });
+    expect(singleKeyOf(withModules([row], [OTHER_SAFE]), A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified', facts: { decidedBy: ['poolOwner', 'registryAdministrator'] } });
+  });
+
+  it.each([
+    ['the chain\'s registry', REGISTRY],
+    ['the pool\'s hooks contract', HOOKS],
+  ])('gives "not readable (party-unidentified)" when %s is a target', (_, target) => {
+    const row = governed(A_TOKEN, A_POOL, { hooks: { value: { address: HOOKS, thresholdAmount: { value: '1' } } } });
+    expect(singleKeyOf(withModules([row], [target]), A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified' });
+  });
+
+  it.each([
+    ['no pins at all', {}],
+    ['a pin for a different module only', { 1: { [OTHER_SAFE]: pinned([])[1]![MODULE]! } }],
+  ])('gives "not readable (party-unidentified)" when the Safe\'s module has no reviewed pin: %s', (_, reviewedModules: ReviewedModules) => {
+    const results = evaluate([governed(A_TOKEN, A_POOL)], { chains: CHAINS, reviewedModules });
+    expect(singleKeyOf(results, A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified' });
+  });
+
+  it('gives "not readable (party-unidentified)" when the chain\'s registry is not known', () => {
+    const results = evaluate([governed(A_TOKEN, A_POOL)], { reviewedModules: pinned([]) });
+    expect(singleKeyOf(results, A_TOKEN)).toMatchObject({ value: 'not readable', reason: 'party-unidentified' });
   });
 });
 

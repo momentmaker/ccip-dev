@@ -105,5 +105,8 @@
     "https://eth.api.pocket.network",
     "https://xrpc.cl/eth"
   ],
-  "solanaHistory": "https://api.mainnet-beta.solana.com"
+  "solanaHistory": "https://api.mainnet-beta.solana.com",
+  "proofs": {
+    "ethereum-mainnet": "https://xrpc.cl/eth"
+  }
 }

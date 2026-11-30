@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { addressKey, bySelector, sameAddress } from './addresses';
 import { sanitize } from './normalize';
-import { METHOD_VERSION, type PartyClassification, type PartyKind } from './passport-principals';
+import { METHOD_VERSION, REVIEWED_MODULES, type PartyClassification, type PartyKind, type ReviewedModules } from './passport-principals';
 import type { Parties, PoolVerifiers, RateLimit, RawLane, RawSettings, Readable } from './passport-read';
 
 export const CHECK_KINDS = ['single-key', 'rate-limit', 'pool-pointer'] as const;
@@ -92,6 +92,10 @@ export interface EvaluateInput {
   verifierNames: Readonly<Record<string, Readonly<Record<string, string>>>>;
   /** UTC day of the evaluation. */
   today: string;
+  /** Chain id and TokenAdminRegistry by chain selector (config/ccip-directory.json `chains`), for reviewed modules' targets (R4). */
+  chains?: Readonly<Record<string, { chainId: number; tokenAdminRegistry: string }>>;
+  /** Defaults to REVIEWED_MODULES. */
+  reviewedModules?: ReviewedModules;
 }
 
 export type PartyRole = keyof Parties;
@@ -254,7 +258,30 @@ function partyKeys(classified: PartyClassification): number | null {
   return null;
 }
 
-function partyFacts(reading: StoredReading): PartyFact[] {
+/** The addresses a row's Safe modules must not be able to call (R4): its pool, registry, hooks contract and parties. */
+function rowContracts(settings: RawSettings, registry: string | null): Set<string> {
+  const hooks = 'value' in settings.hooks && settings.hooks.value !== null ? [settings.hooks.value.address] : [];
+  const parties = PARTY_ROLES.flatMap((role) => {
+    const party = settings.parties[role];
+    return party.state === 'address' ? [party.address] : [];
+  });
+  return new Set([settings.pool, ...(registry === null ? [] : [registry]), ...hooks, ...parties].map(addressKey));
+}
+
+/** KTD3: a Safe counts through its reviewed modules only on a row none of whose contracts they may call; a module with no pin to look up may call anything. */
+function modulesReachRow(classified: PartyClassification, settings: RawSettings, chain: string, input: EvaluateInput): boolean {
+  if (classified.kind !== 'safe' || classified.safe.modules === undefined) return false;
+  const known = input.chains?.[chain];
+  if (known === undefined) return true;
+  const pins = (input.reviewedModules ?? REVIEWED_MODULES)[known.chainId] ?? {};
+  const contracts = rowContracts(settings, known.tokenAdminRegistry);
+  return classified.safe.modules.some((module) => {
+    const pin = pins[addressKey(module)];
+    return pin === undefined || pin.targets.some((target) => contracts.has(addressKey(target)));
+  });
+}
+
+function partyFacts(reading: StoredReading, chain: string, input: EvaluateInput): PartyFact[] {
   const { settings, parties } = reading;
   return PARTY_ROLES.flatMap((role): PartyFact[] => {
     const party = settings.parties[role];
@@ -263,6 +290,7 @@ function partyFacts(reading: StoredReading): PartyFact[] {
     if (party.state === 'unanswered') return [{ role, address: null, kind: 'unanswered', signers: null, keys: null }];
     const classified = parties[addressKey(party.address)];
     if (classified === undefined) throw new Error(`the ${role} ${party.address} of token ${settings.token} has no classification`);
+    if (modulesReachRow(classified, settings, chain, input)) return [{ role, address: party.address, kind: 'unidentified', signers: null, keys: null }];
     const keys = partyKeys(classified);
     return [{ role, address: party.address, kind: classified.kind, signers: classified.signers, keys }];
   });
@@ -275,8 +303,8 @@ function recognisedPool(settings: RawSettings): boolean {
 }
 
 /** KTD7, R37 and R39: flagged when any party is one signer; never clear while any party is unknown or the pool type is not recognised. */
-function singleKey(reading: StoredReading): Outcome & { facts: SingleKeyFacts } {
-  const parties = partyFacts(reading);
+function singleKey(reading: StoredReading, chain: string, input: EvaluateInput): Outcome & { facts: SingleKeyFacts } {
+  const parties = partyFacts(reading, chain, input);
   const { poolType } = reading.settings;
   const typeName = 'value' in poolType ? poolType.value.typeAndVersion : null;
   const basis = { poolType: typeName, recognised: recognisedPool(reading.settings), parties: parties.map((p) => [p.role, p.address, p.kind, p.signers]) };
@@ -442,7 +470,7 @@ function rowResults(rows: readonly Row[], row: Row, input: EvaluateInput): Check
     return [singleKeyResult(outcome, NO_PARTIES), ...remotes.map((remote) => laneResult(remote, outcome, NO_LANE))];
   }
   const { reading } = row.state;
-  const { facts, ...outcome } = singleKey(reading);
+  const { facts, ...outcome } = singleKey(reading, row.ref.chain, input);
   const names = input.verifierNames[row.ref.chain] ?? {};
   const unknownLanes: ReasonCode = 'reason' in reading.settings.lanes && reading.settings.lanes.reason === 'proxy pool' ? 'proxy-pool' : 'lanes-not-readable';
   return [

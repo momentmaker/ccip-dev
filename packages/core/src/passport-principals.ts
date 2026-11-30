@@ -1,9 +1,9 @@
 import { addressWord, decodeArray, decodeTuple, decodeValue, encodeCall, uintWord, type EvmCall, type StaticType } from './evm-abi';
-import { readCalls, readCode, type CallResult, type PinnedChain } from './evm-read';
+import { readCalls, readCode, readStorageRoot, type CallResult, type PinnedChain } from './evm-read';
 import type { HttpDeps } from './http';
 
 /** Stamps every stored reading and result (KTD13); raise it whenever a rule here or in the checklist evaluation changes. */
-export const METHOD_VERSION = 3;
+export const METHOD_VERSION = 4;
 
 export type SafeRelease = '1.3.0' | '1.3.0 L2' | '1.4.1' | '1.4.1 L2' | '1.5.0' | '1.5.0 L2';
 
@@ -122,6 +122,116 @@ export const SAFE_SINGLETONS: Readonly<Record<number, readonly string[]>> = {
   7777777: [SAFE.V130_CANONICAL, SAFE.V130_EIP155, SAFE.V130_L2_CANONICAL, SAFE.V130_L2_EIP155, SAFE.V141_CANONICAL, SAFE.V141_L2_CANONICAL],
 };
 
+/** A Safe module reviewed by hand and pinned (KTD2): it counts only while its code and storage root are the reviewed ones. */
+export interface ReviewedModule {
+  mastercopy: string;
+  /** eth_getProof's storageHash at `reviewBlock`. */
+  storageRoot: string;
+  reviewBlock: number;
+  reviewDate: string;
+  /** Every address the module may call. */
+  targets: readonly string[];
+}
+
+/** Pins by chain id, then by lowercase module address. */
+export type ReviewedModules = Readonly<Record<number, Readonly<Record<string, ReviewedModule>>>>;
+
+/** Zodiac Roles v2, listed in zodiaceco/zodiac-modifier-roles README.md at a14c836c493b518b0843aea436c9fb6f9d386b70. */
+export const ZODIAC_ROLES_V2_MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+
+export const REVIEWED_MODULES: ReviewedModules = {
+  1: {
+    /**
+     * Magpie's Zodiac Roles v2 module on its 3-of-7 Safe 0xf433…1866, reviewed 2026-11-30 with
+     * `pnpm passport:review-module` (82 logs replayed). Its two roles may call pause() on 15 Magpie contracts,
+     * 0x1fed6955 (registerPool(address,uint256,string,string)) on 0x6e79…3652 and 0x1173f410 on 0x3a51…2bdf, with no
+     * delegatecall, allowance, condition or unwrap adapter. No target answers typeAndVersion(), and none is the Safe or
+     * the module; the module's owner, avatar and target are the Safe, so changing a permission takes 3 of 7.
+     */
+    '0xed5bd8416d59b05dd643f334dc9c858abe67b973': {
+      mastercopy: ZODIAC_ROLES_V2_MASTERCOPY,
+      storageRoot: '0x91767949deb4a9bfca72ef2ec0cebfdefb8c10c4a2e818e1500b878e662deed2',
+      reviewBlock: 26528637,
+      reviewDate: '2026-11-30',
+      targets: [
+        '0x16296859c15289731521f199f0a5f762df6347d0',
+        '0x24db6717db1c75b9db6ea47164d8730b63875db7',
+        '0x2d1e53de383a4cbdd6a676a6324f4f9954231b17',
+        '0x3a51cc8fc92cd5ba1d6920a9ee4cf07a77032bdf',
+        '0x3ab9aef996d922552402e6ac12c486da37bfc802',
+        '0x59514391133821b9d5cab6b91c3a9bc02038fb55',
+        '0x6e799758cee75dae3d84e09d40dc416ecf713652',
+        '0x70ecb6fedd7b9cbba3fa906268781ed11200e59c',
+        '0x98083e22d12497c1516d3c49e7cc6cd2cd9dcba4',
+        '0x9f4f69ddd56bbcae6f164acce3a99afef840b79f',
+        '0xa346bd80943aa3042e6709d80ce9c3b8fbeac4ab',
+        '0xbdf245957992bfbc62b07e344128a1eec7b7ee3f',
+        '0xdf8f9a7f1f8eb645dc3c95354d2c909c2fdaf0e3',
+        '0xe20b1678ae31e02a1b16693852328c77a4913b72',
+        '0xe813ffa7932f2d182f0ae89254acfd0baa6e2df3',
+        '0xed260d11b1504d8352a6066c5f2f220907d825f7',
+      ],
+    },
+  },
+  146: {
+    /**
+     * Magpie's Zodiac Roles v2 module on Sonic for the same Safe, reviewed 2026-11-30 (42 logs replayed; Sonic has no
+     * debug_traceCall, so role use was simulated on the Ethereum module, a clone of the same mastercopy). Its roles may
+     * call pause() on 3 Magpie contracts, registerPool on 0xf961…14ec and 0x1173f410 on 0xd067…45fa, with no
+     * delegatecall, allowance, condition or unwrap adapter. No target answers typeAndVersion(), and none is the Safe or
+     * the module; the module's owner, avatar and target are the Safe.
+     */
+    '0x3cff3c3bf6afd4ccfc7fb52cde435b9a330c8218': {
+      mastercopy: ZODIAC_ROLES_V2_MASTERCOPY,
+      storageRoot: '0xbaf1122754e96bd2b7bdc9e3289555f1791223caec4b40494bde8672f010b626',
+      reviewBlock: 83330525,
+      reviewDate: '2026-11-30',
+      targets: [
+        '0x664cc2bcae1e057eb1ec379598c5b743ad9db6e7',
+        '0x8ae8d80e55a13ffc3d84bc293ab31cf2b7a5af0d',
+        '0xd06716e1ff2e492cc5034c2e81805562dd3b45fa',
+        '0xf9619e8b01acc23fac7ee0aeb1258433b85814ec',
+      ],
+    },
+  },
+  42161: {
+    /**
+     * Magpie's Zodiac Roles v2 module on Arbitrum for the same Safe, reviewed 2026-11-30 (81 logs replayed). Its roles
+     * may call pause() on 11 Magpie contracts, registerPool on 0x6db9…3f81 and 0x1173f410 on 0x96db…96e8, with no
+     * delegatecall, allowance or condition. A pause() allowed on 0x16cf…5001 is inactive because that target is not scoped,
+     * so it cannot be called. Its one unwrap adapter, 0x93b7…27c0, is Zodiac's published
+     * MultiSendUnwrapper for safe-global's MultiSend contracts, so a batch is checked call by call. No target answers
+     * typeAndVersion(), and none is the Safe or the module; the module's owner, avatar and target are the Safe.
+     */
+    '0x727c08faa0f2ba196604c8ad02d3b0519e021860': {
+      mastercopy: ZODIAC_ROLES_V2_MASTERCOPY,
+      storageRoot: '0xd96e7f5a86be2bddcc5c324d648ceb272cdce2f356a3018061cd3de5938427f5',
+      reviewBlock: 528866903,
+      reviewDate: '2026-11-30',
+      targets: [
+        '0x0776c06907ce6ff3d9dbf84ba9b3422d7225942d',
+        '0x08d639e1e3989de87324090c2efdd4049cbc92f2',
+        '0x2172fad929e857ddfd7ddc31e24904438434cb0b',
+        '0x3cbfc97f87f534b42bb58276b7b5dcad29e57eac',
+        '0x4452dcad2506620d9d9ed68e247132ca6f3cf2ab',
+        '0x536599497ce6a35fc65c7503232fec71a84786b9',
+        '0x664cc2bcae1e057eb1ec379598c5b743ad9db6e7',
+        '0x6db96bbeb081d2a85e0954c252f2c1dc108b3f81',
+        '0x8ce523cf1120d9b7703806c745b69663a2847504',
+        '0x96db7174d7039948227955ef3a6103ec47f196e8',
+        '0x9e7f8e1985b2fae1a25424aad9e3ed10c8df8fca',
+        '0xbaa75f25f18699b5593b4626115328ceefbb8bbe',
+      ],
+    },
+  },
+};
+
+export interface ClassifyOptions {
+  reviewedModules?: ReviewedModules;
+  /** Answers eth_getProof at the pinned block for a chain whose own endpoint refuses it. */
+  proofRpcUrl?: string;
+}
+
 export type PartyKind = 'wallet' | 'delegated-wallet' | 'safe' | 'mcms' | 'timelock' | 'squads' | 'absent' | 'no-key' | 'unidentified';
 export type TimelockRole = 'proposer' | 'bypasser' | 'admin';
 
@@ -130,6 +240,16 @@ export interface SafeFacts {
   release: SafeRelease;
   threshold: number;
   owners: number;
+  /** The reviewed modules the Safe counts through; absent when it enables none. */
+  modules?: string[];
+}
+
+/** A reviewed module whose storage root no longer matches its pin, for the job's alert (KTD6). */
+export interface ModuleChange {
+  chainId: number;
+  module: string;
+  pinnedRoot: string;
+  readRoot: string;
 }
 
 export interface McmsFacts {
@@ -170,16 +290,19 @@ export type PartyClassification =
   | { kind: 'squads'; signers: number; multisig: MultisigFacts }
   | { kind: 'absent'; signers: null }
   | { kind: 'no-key'; signers: null }
-  | { kind: 'unidentified'; signers: null; reason: string };
+  | { kind: 'unidentified'; signers: null; reason: string; moduleChanged?: ModuleChange };
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const BURN = '0x000000000000000000000000000000000000dead';
-const SAFE_SENTINEL = '0x0000000000000000000000000000000000000001';
+export const SAFE_SENTINEL = '0x0000000000000000000000000000000000000001';
 export const TIMELOCK_DEPTH = 3;
 export const ROLE_MEMBER_CAP = 32;
 export const MCMS_GROUPS = 32;
 const MCMS_MAX_SIGNERS = 200;
 const DELEGATION = /^0xef0100[0-9a-f]{40}$/;
+/** A page this full cannot show that no further module is enabled (R3). */
+export const MODULE_PAGE = 10;
+export const minimalProxy = (mastercopy: string) => `0x363d3d373d3d3d363d73${mastercopy.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`;
 
 const SELECTORS = {
   masterCopy: '0xa619486e',
@@ -206,7 +329,7 @@ const PROBES = {
   masterCopy: SELECTORS.masterCopy,
   getThreshold: SELECTORS.getThreshold,
   getOwners: SELECTORS.getOwners,
-  getModules: encodeCall(SELECTORS.getModulesPaginated, addressWord(SAFE_SENTINEL), uintWord(1n)),
+  getModules: encodeCall(SELECTORS.getModulesPaginated, addressWord(SAFE_SENTINEL), uintWord(BigInt(MODULE_PAGE))),
   getConfig: SELECTORS.getConfig,
   getOpCount: SELECTORS.getOpCount,
   getMinDelay: SELECTORS.getMinDelay,
@@ -221,6 +344,8 @@ export type Unidentified = Extract<PartyClassification, { kind: 'unidentified' }
 type Identity =
   | Exclude<PartyClassification, { kind: 'timelock' | 'absent' | 'no-key' }>
   | { kind: 'timelock'; minDelay: string; counts: Record<TimelockRole, number> };
+type SafeIdentity = Extract<Identity, { kind: 'safe' }>;
+type ModulePins = Readonly<Record<string, ReviewedModule>>;
 type Members = { address: string; roles: TimelockRole[] }[] | Unidentified;
 
 export const unidentified = (reason: string): Unidentified => ({ kind: 'unidentified', signers: null, reason });
@@ -291,7 +416,7 @@ export function mcmsFewestSigners({ signers, quorums, parents }: McmsConfig): nu
   return Number.isFinite(costs[0]) ? costs[0]! : null;
 }
 
-function identifySafe(singleton: string, release: SafeRelease, answers: Record<Probe, CallResult>): Identity {
+function identifySafe(singleton: string, release: SafeRelease, answers: Record<Probe, CallResult>, pins: ModulePins): Identity {
   const threshold = decodeValue(answer(answers.getThreshold), 'uint256');
   const owners = decodeArray(answer(answers.getOwners), 'address');
   const modules = decodeArray(answer(answers.getModules), 'address');
@@ -300,14 +425,38 @@ function identifySafe(singleton: string, release: SafeRelease, answers: Record<P
     return unidentified(`a Safe ${release} whose threshold ${threshold} does not fit its ${owners.length} owners`);
   }
   if (modules === null) return unidentified(`a Safe ${release} whose modules do not read`);
-  if (modules.length > 0) return unidentified(`a Safe ${release} with an enabled module ${modules[0]}, which can act without the owners`);
-  return { kind: 'safe', signers: Number(threshold), safe: { singleton, release, threshold: Number(threshold), owners: owners.length } };
+  if (modules.length >= MODULE_PAGE) return unidentified(`a Safe ${release} with ${modules.length} enabled modules, a full page, so more may be enabled`);
+  const unpinned = modules.find((module) => pins[module] === undefined);
+  if (unpinned !== undefined) return unidentified(`a Safe ${release} with an enabled module ${unpinned}, which can act without the owners`);
+  const safe: SafeFacts = { singleton, release, threshold: Number(threshold), owners: owners.length, ...(modules.length > 0 ? { modules } : {}) };
+  return { kind: 'safe', signers: Number(threshold), safe };
+}
+
+/** R2, in the design's order: each pinned module's code must clone the pinned mastercopy, then its root must be the pinned root. */
+async function checkModules({ deps, chain, proofChain, pins }: Reading, identity: SafeIdentity): Promise<Identity> {
+  const { release } = identity.safe;
+  for (const module of identity.safe.modules ?? []) {
+    const pin = pins[module]!;
+    const code = await readCode(deps, chain, module);
+    if (code.status === 'failed') return unidentified(`a Safe ${release} whose reviewed module ${module} code did not read: ${code.reason}`);
+    if (answer(code) !== minimalProxy(pin.mastercopy)) return unidentified(`a Safe ${release} whose reviewed module ${module} has code other than a clone of its reviewed mastercopy ${pin.mastercopy}`);
+    const root = await readStorageRoot(deps, proofChain, module);
+    if (root.status !== 'answered') return unidentified(`a Safe ${release} whose reviewed module ${module} storage root did not read${root.status === 'failed' ? `: ${root.reason}` : ''}`);
+    const pinnedRoot = pin.storageRoot.toLowerCase();
+    if (root.data !== pinnedRoot) {
+      return {
+        ...unidentified(`a Safe ${release} whose reviewed module ${module} has changed since its review: storage root ${root.data}, reviewed ${pinnedRoot} at block ${pin.reviewBlock}`),
+        moduleChanged: { chainId: chain.chainId, module, pinnedRoot, readRoot: root.data },
+      };
+    }
+  }
+  return identity;
 }
 
 /** A type is named only when two probes agree: masterCopy and the owners, getConfig and getOpCount, getMinDelay and role listing. */
-function identifyContract(chainId: number, answers: Record<Probe, CallResult>): Identity {
+function identifyContract(chainId: number, answers: Record<Probe, CallResult>, pins: ModulePins): Identity {
   const singleton = decodeValue(answer(answers.masterCopy), 'address');
-  if (singleton !== null && (SAFE_SINGLETONS[chainId] ?? []).includes(singleton)) return identifySafe(singleton, SAFE_SINGLETON_RELEASES[singleton]!, answers);
+  if (singleton !== null && (SAFE_SINGLETONS[chainId] ?? []).includes(singleton)) return identifySafe(singleton, SAFE_SINGLETON_RELEASES[singleton]!, answers, pins);
   const config = decodeMcmsConfig(answer(answers.getConfig));
   const opCount = decodeValue(answer(answers.getOpCount), 'uint40');
   if (config !== null && opCount !== null) {
@@ -334,8 +483,16 @@ function identifyContract(chainId: number, answers: Record<Probe, CallResult>): 
   return unidentified('its code matches no known type');
 }
 
-/** Code first, then one batch of probes for every contract. */
-async function identifyAll(deps: HttpDeps, chain: PinnedChain, addresses: readonly string[], known: Map<string, Identity>): Promise<void> {
+interface Reading {
+  deps: HttpDeps;
+  chain: PinnedChain;
+  proofChain: PinnedChain;
+  pins: ModulePins;
+}
+
+/** Code first, then one batch of probes for every contract, then the modules of each Safe that enables only pinned ones. */
+async function identifyAll(reading: Reading, addresses: readonly string[], known: Map<string, Identity>): Promise<void> {
+  const { deps, chain, pins } = reading;
   const contracts: string[] = [];
   for (const address of addresses) {
     const result = await readCode(deps, chain, address);
@@ -349,8 +506,12 @@ async function identifyAll(deps: HttpDeps, chain: PinnedChain, addresses: readon
   const results = await readCalls(deps, chain, calls);
   contracts.forEach((address, c) => {
     const answers = Object.fromEntries(PROBE_NAMES.map((name, p) => [name, results[c * PROBE_NAMES.length + p]!])) as Record<Probe, CallResult>;
-    known.set(address, identifyContract(chain.chainId, answers));
+    known.set(address, identifyContract(chain.chainId, answers, pins));
   });
+  for (const address of contracts) {
+    const identity = known.get(address)!;
+    if (identity.kind === 'safe' && identity.safe.modules !== undefined) known.set(address, await checkModules(reading, identity));
+  }
 }
 
 /** Each timelock's members by role, merged by address in the order proposers, bypassers, admins. */
@@ -377,6 +538,10 @@ function resolve(address: string, level: number, above: readonly string[], known
   if (address === BURN) return { kind: 'no-key', signers: null };
   const identity = known.get(address);
   if (identity === undefined) throw new Error(`party ${address} was not read`);
+  if (identity.kind === 'safe' && identity.safe.modules !== undefined && level > 1) {
+    // R9: the row check that clears a reviewed module's targets cannot see through the timelock above this Safe.
+    return unidentified(`a Safe that counts through reviewed module ${identity.safe.modules.join(', ')}, whose targets cannot be checked through a timelock`);
+  }
   if (identity.kind !== 'timelock') return identity;
   if (level >= TIMELOCK_DEPTH) return unidentified(`a timelock ${level} levels deep, whose members would sit deeper than ${TIMELOCK_DEPTH}`);
   const list = members.get(address);
@@ -417,14 +582,20 @@ export function weakestMember(minDelay: string, resolved: readonly { address: st
  * Safe, an MCMS, an RBACTimelock (its proposers, bypassers and admins resolved to a depth of three), or unidentified.
  * Keys are lowercase. A ChainReadError from the endpoint propagates: the chain's reading fails rather than store a guess.
  */
-export async function classifyParties(deps: HttpDeps, chain: PinnedChain, addresses: readonly string[]): Promise<Map<string, PartyClassification>> {
+export async function classifyParties(deps: HttpDeps, chain: PinnedChain, addresses: readonly string[], options: ClassifyOptions = {}): Promise<Map<string, PartyClassification>> {
   const parties = [...new Set(addresses.map((a) => a.toLowerCase()))];
+  const reading: Reading = {
+    deps,
+    chain,
+    proofChain: options.proofRpcUrl === undefined ? chain : { ...chain, rpcUrl: options.proofRpcUrl },
+    pins: (options.reviewedModules ?? REVIEWED_MODULES)[chain.chainId] ?? {},
+  };
   const known = new Map<string, Identity>();
   const members = new Map<string, Members>();
   let frontier = parties;
   for (let level = 1; level <= TIMELOCK_DEPTH && frontier.length > 0; level++) {
     const fresh = [...new Set(frontier)].filter((a) => a !== ZERO && a !== BURN && !known.has(a));
-    await identifyAll(deps, chain, fresh, known);
+    await identifyAll(reading, fresh, known);
     if (level === TIMELOCK_DEPTH) break;
     const timelocks = fresh.flatMap((address) => {
       const identity = known.get(address)!;

@@ -1,6 +1,6 @@
 import type { Env } from '../src/env';
 import {
-  firstCheckAt, LINK_RESERVE, RESERVE_FIRST_BLOCK, normalizeList, normalizeRegistryToken, toMessageRow, NO_CRE_KEYS, NO_PASSPORT_NOTES, type CreKeySet, type Handles, type LabelIndex, type MessageRow, type NetworkInfo, type PassportNotes, type ProjectRegistry, type RegistryToken, type TokenLabels,
+  firstCheckAt, LINK_RESERVE, RESERVE_FIRST_BLOCK, normalizeList, normalizeRegistryToken, toMessageRow, NO_CRE_KEYS, NO_PASSPORT_NOTES, type CreKeySet, type Handles, type LabelIndex, type MessageRow, type NetworkInfo, type PassportNotes, type ProjectRegistry, type RegistryToken, type ReviewedModules, type TokenLabels,
 } from '@ccip-dev/core';
 import {
   fakeCcip, fakeCoingecko, fakeFetch, fakePrices, jsonResponse, listMessage, type FakeCcip, type FakeFetch, type FakeCoingecko, type FakePrices, type ListMessageSpec,
@@ -42,6 +42,7 @@ export function harness(opts: {
   labelTokens?: TokenLabels;
   creKeys?: CreKeySet;
   passportNotes?: PassportNotes;
+  reviewedModules?: ReviewedModules;
   fetch?: typeof fetch;
   sleep?: Deps['sleep'];
   clock?: Deps['clock'];
@@ -70,6 +71,7 @@ export function harness(opts: {
     labelTokens: opts.labelTokens ?? {},
     creKeys: opts.creKeys ?? NO_CRE_KEYS,
     passportNotes: opts.passportNotes ?? NO_PASSPORT_NOTES,
+    ...(opts.reviewedModules === undefined ? {} : { reviewedModules: opts.reviewedModules }),
   });
   return { c, alerts, setNow: (iso) => { now = new Date(iso); } };
 }

@@ -3,10 +3,11 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { openChain, type PinnedChain } from '../src/evm-read';
 import type { HttpDeps } from '../src/http';
-import { classifyParties, METHOD_VERSION, SAFE_SINGLETONS, type PartyClassification } from '../src/passport-principals';
+import { classifyParties, METHOD_VERSION, SAFE_SINGLETONS, type ClassifyOptions, type PartyClassification, type ReviewedModules } from '../src/passport-principals';
 import { classifySolanaParties } from '../src/passport-principals-solana';
 import { evmCallKey, fakeEvmChain, fakeFetch, jsonResponse, type FakeEvmChain, type FakeEvmChainOptions, type FakeRoute, type RecordedCall } from '../src/testing';
 import ethereum from './fixtures/passport/principals/ethereum.json';
+import magpie from './fixtures/passport/principals/magpie.json';
 import zksync from './fixtures/passport/principals/zksync.json';
 import solana from './fixtures/passport/principals/solana.json';
 
@@ -23,7 +24,7 @@ const PROBE = {
   masterCopy: selector('masterCopy()'),
   getThreshold: selector('getThreshold()'),
   getOwners: selector('getOwners()'),
-  getModules: `${selector('getModulesPaginated(address,uint256)')}${word(1)}${word(1)}`,
+  getModules: `${selector('getModulesPaginated(address,uint256)')}${word(1)}${word(10)}`,
   getConfig: selector('getConfig()'),
   getOpCount: selector('getOpCount()'),
   getMinDelay: selector('getMinDelay()'),
@@ -64,24 +65,34 @@ interface Recording {
   timestamp: number;
   code: Record<string, string>;
   calls: Record<string, string>;
+  storageRoots?: Record<string, string>;
 }
 
 const recordedCalls = (recording: Recording) => recording.calls as Record<string, RecordedCall>;
+const recordedParties = (recording: Recording) => Object.keys(recording.code).filter((address) => !(address in (recording.storageRoots ?? {})));
 
 function fakeFrom(recording: Recording, over: Partial<FakeEvmChainOptions> = {}): FakeEvmChain {
-  return fakeEvmChain({ chainId: recording.chainId, latest: recording.block + 12, timestamp: recording.timestamp, calls: recordedCalls(recording), code: recording.code, ...over });
+  return fakeEvmChain({
+    chainId: recording.chainId,
+    latest: recording.block + 12,
+    timestamp: recording.timestamp,
+    calls: recordedCalls(recording),
+    code: recording.code,
+    storageRoots: recording.storageRoots,
+    ...over,
+  });
 }
 
 const depsFor = (fake: FakeEvmChain, recording: Recording): HttpDeps => ({ fetch: fakeFetch(fake), sleep: async () => {}, clock: () => (recording.timestamp + 60) * 1000 });
 
-async function classify(recording: Recording, parties: readonly string[], over: Partial<FakeEvmChainOptions> = {}): Promise<Map<string, PartyClassification>> {
+async function classify(recording: Recording, parties: readonly string[], over: Partial<FakeEvmChainOptions> = {}, options: ClassifyOptions = {}): Promise<Map<string, PartyClassification>> {
   const fake = fakeFrom(recording, over);
   const deps = depsFor(fake, recording);
-  return classifyParties(deps, await openChain(deps, RPC, { chainId: recording.chainId }), parties);
+  return classifyParties(deps, await openChain(deps, RPC, { chainId: recording.chainId }), parties, options);
 }
 
-async function classifyOne(recording: Recording, party: string, over: Partial<FakeEvmChainOptions> = {}): Promise<PartyClassification> {
-  return (await classify(recording, [party], over)).get(party.toLowerCase())!;
+async function classifyOne(recording: Recording, party: string, over: Partial<FakeEvmChainOptions> = {}, options: ClassifyOptions = {}): Promise<PartyClassification> {
+  return (await classify(recording, [party], over, options)).get(party.toLowerCase())!;
 }
 
 /** A hand-built contract on the Ethereum recording: the given probes answer, every other probe reverts. */
@@ -251,8 +262,12 @@ describe('classifyParties: Safes', () => {
     expect(await classifyOne(ethereum, party, over)).toEqual({ kind: 'safe', signers: 1, safe: { singleton: SAFE_130, release: '1.3.0', threshold: 1, owners: 3 } });
   });
 
-  it('leaves a Safe with an enabled module unidentified', async () => {
-    expect(await classifyOne(ethereum, LIVE.safeWithModule)).toMatchObject({ kind: 'unidentified', signers: null, reason: expect.stringContaining('0xed5bd8416d59b05dd643f334dc9c858abe67b973') });
+  it("counts Magpie's recorded Safe as 3 of 7 through its pinned Roles module, naming the module", async () => {
+    expect(await classifyOne(magpie, LIVE.safeWithModule)).toEqual({
+      kind: 'safe',
+      signers: 3,
+      safe: { singleton: SAFE_130_L2, release: '1.3.0 L2', threshold: 3, owners: 7, modules: ['0xed5bd8416d59b05dd643f334dc9c858abe67b973'] },
+    });
   });
 
   it('leaves a contract that answers getOwners and getThreshold unidentified when its masterCopy is not pinned', async () => {
@@ -282,6 +297,121 @@ describe('classifyParties: Safes', () => {
       handCode(party),
     );
     expect(await classifyOne(ethereum, party, over)).toMatchObject({ kind: 'unidentified', signers: null });
+  });
+});
+
+const MODULE = '0xed5bd8416d59b05dd643f334dc9c858abe67b973';
+const MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+const ROOT = `0x${'ab'.repeat(32)}`;
+const OTHER_ROOT = `0x${'cd'.repeat(32)}`;
+const clone = (mastercopy: string) => `0x363d3d373d3d3d363d73${mastercopy.slice(2)}5af43d82803e903d91602b57fd5bf3`;
+const handModules = (n: number) => signerAddresses(n, 0xe00);
+const pinsFor = (modules: readonly string[]): ReviewedModules => ({
+  1: Object.fromEntries(modules.map((module) => [module, { mastercopy: MASTERCOPY, storageRoot: ROOT, reviewBlock: ethereum.block - 100, reviewDate: '2026-11-30', targets: ['0x00000000000000000000000000000000000000f1'] }])),
+});
+const MODULE_PINS = pinsFor([MODULE]);
+const modulesAnswer = (list: readonly string[]): `0x${string}` => answer(word(0x40), addressWord('0x0000000000000000000000000000000000000001'), word(list.length), ...list.map(addressWord));
+
+/** Magpie's Safe on the Ethereum recording with the given modules enabled, each a clone of MASTERCOPY whose root is ROOT. */
+function magpieWith(modules: readonly string[], over: { code?: Record<string, string>; storageRoots?: FakeEvmChainOptions['storageRoots'] } = {}): Partial<FakeEvmChainOptions> {
+  return {
+    ...withEthereum({ [evmCallKey(LIVE.safeWithModule, PROBE.getModules)]: modulesAnswer(modules) }, { ...Object.fromEntries(modules.map((m) => [m, clone(MASTERCOPY)])), ...over.code }),
+    storageRoots: over.storageRoots ?? Object.fromEntries(modules.map((m) => [m, ROOT])),
+  };
+}
+
+describe('classifyParties: Safes with reviewed modules', () => {
+  it('counts the threshold of a Safe whose one module is pinned, a clone of the pinned mastercopy, with the pinned root, naming the module', async () => {
+    expect(await classifyOne(ethereum, LIVE.safeWithModule, magpieWith([MODULE]), { reviewedModules: MODULE_PINS })).toEqual({
+      kind: 'safe',
+      signers: 3,
+      safe: { singleton: SAFE_130_L2, release: '1.3.0 L2', threshold: 3, owners: 7, modules: [MODULE] },
+    });
+  });
+
+  it('reads the module storage root with eth_getProof at the pinned block', async () => {
+    const fake = fakeFrom(ethereum, magpieWith([MODULE]));
+    const deps = depsFor(fake, ethereum);
+    await classifyParties(deps, await openChain(deps, RPC, { chainId: 1 }), [LIVE.safeWithModule], { reviewedModules: MODULE_PINS });
+    expect(fake.requests.filter((r) => r.method === 'eth_getProof')).toEqual([{ method: 'eth_getProof', params: [MODULE, [], `0x${ethereum.block.toString(16)}`] }]);
+  });
+
+  it('leaves the Safe unidentified, marked for the alert, when the module root differs from the pinned one', async () => {
+    expect(await classifyOne(ethereum, LIVE.safeWithModule, magpieWith([MODULE], { storageRoots: { [MODULE]: OTHER_ROOT } }), { reviewedModules: MODULE_PINS })).toEqual({
+      kind: 'unidentified',
+      signers: null,
+      reason: expect.stringMatching(new RegExp(`reviewed module ${MODULE} has changed since its review`)),
+      moduleChanged: { chainId: 1, module: MODULE, pinnedRoot: ROOT, readRoot: OTHER_ROOT },
+    });
+  });
+
+  it('leaves the Safe unidentified without reading the root when the module code is not a clone of the pinned mastercopy', async () => {
+    const fake = fakeFrom(ethereum, magpieWith([MODULE], { code: { [MODULE]: clone('0x00000000000000000000000000000000000000c0') } }));
+    const deps = depsFor(fake, ethereum);
+    const out = await classifyParties(deps, await openChain(deps, RPC, { chainId: 1 }), [LIVE.safeWithModule], { reviewedModules: MODULE_PINS });
+    expect(out.get(LIVE.safeWithModule)).toMatchObject({ kind: 'unidentified', reason: expect.stringMatching(new RegExp(`module ${MODULE}.*code`)) });
+    expect(fake.requests.filter((r) => r.method === 'eth_getProof')).toHaveLength(0);
+  });
+
+  it('leaves the Safe unidentified with today\'s reason when its module is not pinned for the chain', async () => {
+    const pinnedElsewhere: ReviewedModules = { 42161: MODULE_PINS[1]! };
+    expect(await classifyOne(ethereum, LIVE.safeWithModule, magpieWith([MODULE]), { reviewedModules: pinnedElsewhere })).toEqual({
+      kind: 'unidentified',
+      signers: null,
+      reason: `a Safe 1.3.0 L2 with an enabled module ${MODULE}, which can act without the owners`,
+    });
+  });
+
+  it('leaves a Safe with one pinned and one unpinned module unidentified, naming the unpinned one', async () => {
+    const [unpinned] = handModules(1);
+    expect(await classifyOne(ethereum, LIVE.safeWithModule, magpieWith([MODULE, unpinned!]), { reviewedModules: MODULE_PINS })).toMatchObject({
+      kind: 'unidentified',
+      reason: expect.stringContaining(unpinned!),
+    });
+  });
+
+  it('leaves a Safe whose module page comes back full, 10 modules, unidentified', async () => {
+    const modules = handModules(10);
+    expect(await classifyOne(ethereum, LIVE.safeWithModule, magpieWith(modules), { reviewedModules: pinsFor(modules) })).toMatchObject({
+      kind: 'unidentified',
+      reason: expect.stringContaining('10 enabled modules'),
+    });
+  });
+
+  it('judges a Safe with 9 pinned modules', async () => {
+    const modules = handModules(9);
+    expect(await classifyOne(ethereum, LIVE.safeWithModule, magpieWith(modules), { reviewedModules: pinsFor(modules) })).toMatchObject({ kind: 'safe', signers: 3, safe: { modules } });
+  });
+
+  it('leaves the Safe unidentified when the module root does not read, and reads the other parties', async () => {
+    const out = await classify(ethereum, [LIVE.safeWithModule, LIVE.safe130TwoOfThree], magpieWith([MODULE], { storageRoots: 'unsupported' }), { reviewedModules: MODULE_PINS });
+    expect(out.get(LIVE.safeWithModule)).toMatchObject({ kind: 'unidentified', reason: expect.stringMatching(new RegExp(`module ${MODULE}.*did not read`)) });
+    expect(out.get(LIVE.safe130TwoOfThree)).toMatchObject({ kind: 'safe', signers: 2 });
+  });
+
+  it('leaves a Safe with no modules as it was when modules are pinned', async () => {
+    expect(await classifyOne(ethereum, LIVE.safe130TwoOfThree, {}, { reviewedModules: MODULE_PINS })).toEqual({ kind: 'safe', signers: 2, safe: { singleton: SAFE_130, release: '1.3.0', threshold: 2, owners: 3 } });
+  });
+
+  it('leaves a timelock unidentified when its proposer Safe counts through a reviewed module, naming the module', async () => {
+    const over = magpieWith([MODULE]);
+    const withTimelock = { ...over, calls: { ...over.calls, ...rbacTimelock(HAND.outerTimelock, 3600, { proposer: [LIVE.safeWithModule] }) }, code: { ...over.code, ...handCode(HAND.outerTimelock) } };
+    expect(await classifyOne(ethereum, HAND.outerTimelock, withTimelock, { reviewedModules: MODULE_PINS })).toMatchObject({
+      kind: 'unidentified',
+      reason: expect.stringMatching(new RegExp(`proposer ${LIVE.safeWithModule} is unidentified: .*through reviewed module ${MODULE}`)),
+    });
+  });
+
+  it('reads module roots from the proof endpoint at the same pinned block when one is given, and nothing else from it', async () => {
+    const PROOFS = 'https://proofs.example';
+    const fake = fakeFrom(ethereum, magpieWith([MODULE]));
+    const fetch = fakeFetch(fake);
+    const deps: HttpDeps = { fetch, sleep: async () => {}, clock: () => (ethereum.timestamp + 60) * 1000 };
+    const out = await classifyParties(deps, await openChain(deps, RPC, { chainId: 1 }), [LIVE.safeWithModule], { reviewedModules: MODULE_PINS, proofRpcUrl: PROOFS });
+    expect(out.get(LIVE.safeWithModule)).toMatchObject({ kind: 'safe', signers: 3 });
+    const sent = fetch.calls.map(({ url, init }) => ({ url, ...(JSON.parse(String(init?.body)) as { method: string; params: unknown[] }) }));
+    expect(sent.filter((r) => r.url === PROOFS).map((r) => [r.method, r.params])).toEqual([['eth_getProof', [MODULE, [], `0x${ethereum.block.toString(16)}`]]]);
+    expect(sent.filter((r) => r.method === 'eth_getProof' && r.url !== PROOFS)).toHaveLength(0);
   });
 });
 
@@ -402,9 +532,8 @@ async function classifySolanaRecording(): Promise<Map<string, PartyClassificatio
 describe('golden results', () => {
   it('match every fixture under the current method version', async () => {
     const results: Record<string, PartyClassification> = {};
-    for (const [name, recording] of [['ethereum', ethereum], ['zksync', zksync]] as const) {
-      const parties = Object.keys(recording.code);
-      for (const [address, classification] of await classify(recording, parties)) results[`${name}/${address}`] = classification;
+    for (const [name, recording] of [['ethereum', ethereum], ['magpie', magpie], ['zksync', zksync]] as const) {
+      for (const [address, classification] of await classify(recording, recordedParties(recording))) results[`${name}/${address}`] = classification;
     }
     for (const [name, { party, over }] of Object.entries(HAND_CASES)) results[`hand/${name}`] = await classifyOne(ethereum, party, over);
     for (const [address, classification] of await classifySolanaRecording()) results[`solana/${address}`] = classification;

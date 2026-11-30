@@ -41,6 +41,7 @@ export interface PinnedChain {
 
 export type CallResult = { status: 'answered'; data: string } | { status: 'reverted' } | { status: 'failed'; reason: string };
 
+const Proof = z.object({ storageHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
 const BlockHeader = z.object({ hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), timestamp: z.string().regex(HEX_QUANTITY) });
 /** Errors that say nothing about the call itself: rate limits, server errors and a node that does not hold the block yet. */
 const RETRYABLE = /^HTTP (429|5\d\d)$|rate limit|too many requests|limit exceeded|header not found|block not found|unknown block|missing trie node|timeout|timed out/i;
@@ -152,6 +153,20 @@ export function readCode(deps: HttpDeps, chain: PinnedChain, address: string): P
 /** One storage word at the pinned block. A node that refuses eth_getStorageAt fails this read alone. */
 export function readStorage(deps: HttpDeps, chain: PinnedChain, address: string, slot: string): Promise<CallResult> {
   return nodeRead(deps, chain, 'eth_getStorageAt', [address, slot, toHex(chain.block)]);
+}
+
+/**
+ * A contract's storage root at the pinned block, from eth_getProof with no keys. Unlike the other reads, an endpoint that
+ * stops answering or refuses this one method fails this read alone: eth_getProof is throttled or withheld where eth_call
+ * is not, and that says nothing about the rest of the chain.
+ */
+export async function readStorageRoot(deps: HttpDeps, chain: PinnedChain, address: string): Promise<CallResult> {
+  try {
+    const proof = Proof.safeParse(await rpcRequest(deps, chain.rpcUrl, 'eth_getProof', [address, [], toHex(chain.block)]));
+    return proof.success ? { status: 'answered', data: proof.data.storageHash.toLowerCase() } : { status: 'failed', reason: 'malformed answer' };
+  } catch (err) {
+    return { status: 'failed', reason: messageOf(err) };
+  }
 }
 
 /** One aggregate3 request; a batch it cannot answer is halved until each call stands alone. */

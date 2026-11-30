@@ -1,6 +1,7 @@
 /**
  * Records the chain answers the party classifier reads, for every party below and the timelock members behind them, at
- * one pinned block. Run from packages/core: `pnpm exec tsx test/fixtures/passport/principals/record.ts ethereum > test/fixtures/passport/principals/ethereum.json`.
+ * one pinned block, with the code and storage root of every module a Safe enables. Run from packages/core:
+ * `pnpm exec tsx test/fixtures/passport/principals/record.ts ethereum > test/fixtures/passport/principals/ethereum.json`.
  * The probes are encoded here from their signatures, apart from the classifier, so a fixture says what the chain answered.
  */
 import { keccak_256 } from '@noble/hashes/sha3.js';
@@ -10,6 +11,7 @@ const CHAINS = {
   ethereum: {
     chainId: 1,
     rpcUrl: 'https://ethereum-rpc.publicnode.com',
+    proofRpcUrl: 'https://xrpc.cl/eth',
     parties: {
       '0x44835bbba9d40deda9b64858095ecfb2693c9449': 'RBACTimelock: owner of the LINK pool 0x1b7492c3bd23a4adb448710e4275ff14a5288932 and LINK registry administrator',
       '0x59a0f98345f54bab245a043488ece7fcecd7b596': 'Safe 1.3.0, 1 of 1: owner of the WLD pool 0x10c9a3c76bdbdb8600d726de621b941fd26f6058',
@@ -21,6 +23,14 @@ const CHAINS = {
       '0x5300a1a15135ea4dc7ad5a167152c01efc9b192a': 'unknown contract: owner of the GHO pool 0x06179f7c1be40863405f374e7f5f8806c728660a',
       '0xd4d23209aae8630bf386b7393763a5b7865e57cb': 'wallet: owner of the avUSD pool 0x81b72171642fab457aa815c0b8412a22b63a6af8',
       '0xe72f448995db2a003a1d0d28b10291ef07af814f': 'EIP-7702 delegated wallet: owner of the SAS pool 0x89f39cdbad48b6531ddbd38ea0d84e9c9cbcda27',
+    },
+  },
+  magpie: {
+    chainId: 1,
+    rpcUrl: 'https://ethereum-rpc.publicnode.com',
+    proofRpcUrl: 'https://xrpc.cl/eth',
+    parties: {
+      '0xf433c2a2d6facecdd9edd7b8ce9ceaab96f41866': 'Safe 1.3.0 L2, 3 of 7 with a reviewed Roles v2 module: owner of the mBTC pool 0x476eefef46e0d65e1e371fe093696259b1240b93',
     },
   },
   zksync: {
@@ -41,11 +51,12 @@ const roleId = (name: string) => bytesToHex(keccak_256(utf8ToBytes(name)));
 const word = (n: number | bigint) => BigInt(n).toString(16).padStart(64, '0');
 const ROLES = ['ADMIN_ROLE', 'PROPOSER_ROLE', 'BYPASSER_ROLE'].map(roleId);
 
+const GET_MODULES = `${selector('getModulesPaginated(address,uint256)')}${word(1)}${word(10)}`;
 const PROBES = [
   selector('masterCopy()'),
   selector('getThreshold()'),
   selector('getOwners()'),
-  `${selector('getModulesPaginated(address,uint256)')}${word(1)}${word(1)}`,
+  GET_MODULES,
   selector('getConfig()'),
   selector('getOpCount()'),
   selector('getMinDelay()'),
@@ -56,8 +67,11 @@ const chainName = (globalThis as unknown as { process: { argv: string[] } }).pro
 const chain = CHAINS[chainName];
 if (!chain) throw new Error(`name a chain: ${Object.keys(CHAINS).join(', ')}`);
 
-async function rpc(method: string, params: unknown[]): Promise<{ result?: string; error?: { message: string } }> {
-  const res = await fetch(chain.rpcUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+/** config/endpoints.json `proofs`: the node that answers eth_getProof where the chain's own endpoint refuses it. */
+const proofRpcUrl = 'proofRpcUrl' in chain ? chain.proofRpcUrl : chain.rpcUrl;
+
+async function rpc(method: string, params: unknown[], url: string = chain.rpcUrl): Promise<{ result?: string; error?: { message: string } }> {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${method}`);
   return (await res.json()) as { result?: string; error?: { message: string } };
 }
@@ -69,6 +83,7 @@ const header = (await rpc('eth_getBlockByNumber', [tag, false])) as unknown as {
 
 const code: Record<string, string> = {};
 const calls: Record<string, string> = {};
+const storageRoots: Record<string, string> = {};
 
 async function call(to: string, data: string): Promise<string | null> {
   const answer = await rpc('eth_call', [{ to, data }, tag]);
@@ -82,6 +97,21 @@ async function call(to: string, data: string): Promise<string | null> {
 }
 
 const asNumber = (answer: string | null) => (answer !== null && answer.length === 66 ? Number(BigInt(answer)) : null);
+
+/** getModulesPaginated's (address[] array, address next): the array's length sits at word 2, its entries after it. */
+function modulesIn(answer: string | undefined): string[] {
+  if (answer === undefined || answer === 'revert' || answer.length < 2 + 64 * 3) return [];
+  const hex = answer.slice(2);
+  const count = Number(BigInt(`0x${hex.slice(128, 192)}`));
+  return Array.from({ length: count }, (_, i) => `0x${hex.slice(192 + i * 64 + 24, 192 + (i + 1) * 64)}`);
+}
+
+async function recordModule(module: string): Promise<void> {
+  code[module] = (await rpc('eth_getCode', [module, tag])).result!.toLowerCase();
+  const proof = (await rpc('eth_getProof', [module, [], tag], proofRpcUrl)) as unknown as { result?: { storageHash: string }; error?: { message: string } };
+  if (proof.result === undefined) throw new Error(`${module} eth_getProof: ${proof.error?.message}`);
+  storageRoots[module] = proof.result.storageHash.toLowerCase();
+}
 
 async function membersOf(address: string): Promise<string[]> {
   const counts = await Promise.all(ROLES.map((role) => call(address, `${selector('getRoleMemberCount(bytes32)')}${role}`)));
@@ -108,6 +138,7 @@ for (let level = 1; level <= DEPTH && frontier.length > 0; level++) {
     code[address] = answer.length > 2 + CODE_KEPT_BYTES * 2 ? answer.slice(0, 2 + CODE_KEPT_BYTES * 2) : answer;
     if (answer === '0x' || answer.startsWith('0xef0100')) continue;
     for (const data of PROBES) await call(address, data);
+    for (const module of modulesIn(calls[`${address}:${GET_MODULES}`])) await recordModule(module);
     const delay = calls[`${address}:${selector('getMinDelay()')}`];
     if (level < DEPTH && delay !== undefined && delay !== 'revert') next.push(...(await membersOf(address)));
   }
@@ -117,7 +148,7 @@ for (let level = 1; level <= DEPTH && frontier.length > 0; level++) {
 console.log(
   JSON.stringify(
     {
-      recorded: `answers from ${chain.rpcUrl} on ${new Date().toISOString().slice(0, 10)}, every read at block ${block} (${tag}); contract code longer than ${CODE_KEPT_BYTES} bytes is cut to its first ${CODE_KEPT_BYTES}`,
+      recorded: `answers from ${chain.rpcUrl}${proofRpcUrl === chain.rpcUrl ? '' : ` (eth_getProof from ${proofRpcUrl})`} on ${new Date().toISOString().slice(0, 10)}, every read at block ${block} (${tag}); contract code longer than ${CODE_KEPT_BYTES} bytes is cut to its first ${CODE_KEPT_BYTES}`,
       chainId: chain.chainId,
       block,
       blockHash: header.result.hash,
@@ -125,6 +156,7 @@ console.log(
       parties: chain.parties,
       code,
       calls,
+      storageRoots,
     },
     null,
     2,

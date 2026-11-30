@@ -1,4 +1,4 @@
-import { addDays, base58Decode, normalizeRegistryToken, passportNotesHash, type NetworkInfo, type PassportCorrection, type PassportNotes, type PassportStatement } from '@ccip-dev/core';
+import { addDays, base58Decode, METHOD_VERSION, normalizeRegistryToken, passportNotesHash, type NetworkInfo, type PassportCorrection, type PassportNotes, type PassportStatement, type ReviewedModules } from '@ccip-dev/core';
 import type { PassportShardFile } from '@ccip-dev/core/public-passport';
 import {
   evmCallKey, fakeEvmChain, fakeFetch, fakeSolanaNode, jsonResponse, solanaFixtureAccounts, type EvmHiccup, type FakeRoute, type RecordedCall, type RecordedSolanaAccount, type SolanaPoolFixture,
@@ -39,6 +39,7 @@ const ARBITRUM = net('ethereum-mainnet-arbitrum-1', '4949039107694359620', '4216
 const NOWHERE = net('nowhere-mainnet', '1111111111111111111', '777');
 
 const RPC: Record<string, string> = endpoints.rpc;
+const PROOFS: Record<string, string> = endpoints.proofs;
 const REGISTRY = directory.chains as Record<string, { tokenAdminRegistry: string }>;
 const LANES_URL = 'https://api.ccip.chain.link/v2/lanes';
 
@@ -74,9 +75,11 @@ interface ChainSpec {
   chain: NetworkInfo;
   calls: Record<string, RecordedCall>;
   storage?: Record<string, string>;
+  code?: Record<string, string>;
+  storageRoots?: Record<string, string>;
   chainId?: number;
   hiccups?: Partial<Record<string, EvmHiccup[]>>;
-  onRequest?: (method: string) => void;
+  onRequest?: (method: string, url: string) => void;
   blockAt?: string;
 }
 
@@ -87,13 +90,14 @@ function chainRoute(spec: ChainSpec, day: string): FakeRoute {
     latest: BLOCK + 12,
     timestamp: Date.parse(spec.blockAt ?? `${day}T00:30:00.000Z`) / 1000,
     calls: spec.calls,
-    code: principals.code,
+    code: { ...principals.code, ...spec.code },
     storage: spec.storage,
+    storageRoots: spec.storageRoots,
     hiccups: spec.hiccups,
   });
   return (url, init) => {
-    if (url !== RPC[spec.chain.name]) return undefined;
-    spec.onRequest?.((JSON.parse(String(init?.body)) as { method: string }).method);
+    if (url !== RPC[spec.chain.name] && url !== PROOFS[spec.chain.name]) return undefined;
+    spec.onRequest?.((JSON.parse(String(init?.body)) as { method: string }).method, url);
     return fake(url, init);
   };
 }
@@ -129,6 +133,7 @@ interface Run {
 
 interface RunOptions {
   passportNotes?: PassportNotes;
+  reviewedModules?: ReviewedModules;
   db?: D1Database;
   sleep?: (ms: number) => Promise<void>;
   clock?: () => number;
@@ -351,6 +356,74 @@ describe('runPassport readings and log', () => {
     for (const day of [RELISTED, addDays(RELISTED, 1), addDays(RELISTED, 2)]) await burnMintDay(day, WALLET);
     // #then
     expect({ delisted: (await passportRow(ETHEREUM, BURN_MINT.token))?.delisted_day, posts: await posts() }).toEqual({ delisted: null, posts: [] });
+  });
+});
+
+describe('runPassport reviewed Safe modules', () => {
+  const MODULE = '0xed5bd8416d59b05dd643f334dc9c858abe67b973';
+  const MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+  const PINNED_ROOT = `0x${'ab'.repeat(32)}`;
+  const READ_ROOT = `0x${'cd'.repeat(32)}`;
+  const PINS: ReviewedModules = { 1: { [MODULE]: { mastercopy: MASTERCOPY, storageRoot: PINNED_ROOT, reviewBlock: BLOCK - 100, reviewDate: D1, targets: [] } } };
+  const GET_MODULES = `0xcc2f8452${word('0x1')}${word('0xa')}`;
+  const modulesAnswer = `0x${word('0x40')}${word('0x1')}${word('0x1')}${word(MODULE)}` as RecordedCall;
+  const moduleDay = (day: string, hour: number, reviewedModules: ReviewedModules, root = READ_ROOT, onRequest?: ChainSpec['onRequest']) => run(at(day, hour), () => [ETH_LANES, chainRoute({
+    chain: ETHEREUM,
+    onRequest,
+    calls: { ...burnMintCalls(SAFE), [evmCallKey(SAFE, GET_MODULES)]: modulesAnswer },
+    storage: BURN_MINT.storage,
+    code: { [MODULE]: `0x363d3d373d3d3d363d73${MASTERCOPY.slice(2)}5af43d82803e903d91602b57fd5bf3` },
+    storageRoots: { [MODULE]: root },
+  }, day)], ON, { reviewedModules });
+  const changedModuleDay = (day: string, hour: number) => moduleDay(day, hour, PINS);
+  const moduleAlerts = (alerts: Harness['alerts']) => alerts.filter((a) => a.signature.startsWith('passport-module-changed'));
+
+  it('AE2: alerts once, naming the chain, the module and both roots, when a reviewed module\'s root has changed', async () => {
+    // #given
+    await seedBurnMint();
+    // #when
+    const { alerts } = await changedModuleDay(D1, 1);
+    // #then
+    const sent = moduleAlerts(alerts);
+    expect({ alerts: sent.length, named: [ETHEREUM.name, MODULE, PINNED_ROOT, READ_ROOT].every((part) => sent[0]?.text.includes(part)) }).toEqual({ alerts: 1, named: true });
+  });
+
+  it('does not repeat the alert in a second run the same day', async () => {
+    // #given
+    await seedBurnMint();
+    await changedModuleDay(D1, 1);
+    // #when
+    const { alerts } = await changedModuleDay(D1, 2);
+    // #then
+    expect(moduleAlerts(alerts)).toEqual([]);
+  });
+
+  it("reads a module's storage root only from Ethereum's proof endpoint", async () => {
+    // #given
+    await seedBurnMint();
+    const proofUrls: string[] = [];
+    // #when
+    await moduleDay(D1, 1, PINS, READ_ROOT, (method, url) => method === 'eth_getProof' && proofUrls.push(url));
+    // #then
+    expect([...new Set(proofUrls)]).toEqual([PROOFS[ETHEREUM.name]]);
+  });
+
+  it('AE5: a single key stored "not readable" under the previous method that reads clear once its module is pinned is re-classified and posts nothing', async () => {
+    // #given two days read with no module pinned, stored under the previous method
+    await seedBurnMint();
+    await moduleDay(D1, 1, {});
+    await moduleDay(D2, 1, {});
+    await env.DB.prepare(`UPDATE passport_units SET wire = json_set(wire, '$.method', ?) WHERE unit = ?`).bind(METHOD_VERSION - 1, SINGLE_KEY).run();
+    const before = JSON.parse((await units()).find((u) => u.unit === SINGLE_KEY)!.result).value;
+    // #when the module is pinned with the root it still has
+    await moduleDay(D3, 1, PINS, PINNED_ROOT);
+    // #then
+    const logged = (await changes()).filter((c) => c.kind === 're-classified').map((c) => JSON.parse(c.detail) as { unit: string; from: string; to: string });
+    expect({ before, logged: logged.filter((d) => d.unit === SINGLE_KEY), posts: await posts() }).toEqual({
+      before: 'not readable',
+      logged: [expect.objectContaining({ unit: SINGLE_KEY, from: 'not readable', to: 'clear' })],
+      posts: [],
+    });
   });
 });
 
