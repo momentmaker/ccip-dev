@@ -136,7 +136,8 @@ export interface ReviewedModule {
 /** Pins by chain id, then by lowercase module address. */
 export type ReviewedModules = Readonly<Record<number, Readonly<Record<string, ReviewedModule>>>>;
 
-const ZODIAC_ROLES_V2_MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+/** Zodiac Roles v2, listed in zodiaceco/zodiac-modifier-roles README.md at a14c836c493b518b0843aea436c9fb6f9d386b70. */
+export const ZODIAC_ROLES_V2_MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
 
 export const REVIEWED_MODULES: ReviewedModules = {
   1: {
@@ -293,15 +294,15 @@ export type PartyClassification =
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const BURN = '0x000000000000000000000000000000000000dead';
-const SAFE_SENTINEL = '0x0000000000000000000000000000000000000001';
+export const SAFE_SENTINEL = '0x0000000000000000000000000000000000000001';
 export const TIMELOCK_DEPTH = 3;
 export const ROLE_MEMBER_CAP = 32;
 export const MCMS_GROUPS = 32;
 const MCMS_MAX_SIGNERS = 200;
 const DELEGATION = /^0xef0100[0-9a-f]{40}$/;
 /** A page this full cannot show that no further module is enabled (R3). */
-const MODULE_PAGE = 10;
-const minimalProxy = (mastercopy: string) => `0x363d3d373d3d3d363d73${mastercopy.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`;
+export const MODULE_PAGE = 10;
+export const minimalProxy = (mastercopy: string) => `0x363d3d373d3d3d363d73${mastercopy.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`;
 
 const SELECTORS = {
   masterCopy: '0xa619486e',
@@ -432,7 +433,7 @@ function identifySafe(singleton: string, release: SafeRelease, answers: Record<P
 }
 
 /** R2, in the design's order: each pinned module's code must clone the pinned mastercopy, then its root must be the pinned root. */
-async function checkModules(deps: HttpDeps, chain: PinnedChain, proofChain: PinnedChain, identity: SafeIdentity, pins: ModulePins): Promise<Identity> {
+async function checkModules({ deps, chain, proofChain, pins }: Reading, identity: SafeIdentity): Promise<Identity> {
   const { release } = identity.safe;
   for (const module of identity.safe.modules ?? []) {
     const pin = pins[module]!;
@@ -490,7 +491,8 @@ interface Reading {
 }
 
 /** Code first, then one batch of probes for every contract, then the modules of each Safe that enables only pinned ones. */
-async function identifyAll({ deps, chain, proofChain, pins }: Reading, addresses: readonly string[], known: Map<string, Identity>): Promise<void> {
+async function identifyAll(reading: Reading, addresses: readonly string[], known: Map<string, Identity>): Promise<void> {
+  const { deps, chain, pins } = reading;
   const contracts: string[] = [];
   for (const address of addresses) {
     const result = await readCode(deps, chain, address);
@@ -508,7 +510,7 @@ async function identifyAll({ deps, chain, proofChain, pins }: Reading, addresses
   });
   for (const address of contracts) {
     const identity = known.get(address)!;
-    if (identity.kind === 'safe' && identity.safe.modules !== undefined) known.set(address, await checkModules(deps, chain, proofChain, identity, pins));
+    if (identity.kind === 'safe' && identity.safe.modules !== undefined) known.set(address, await checkModules(reading, identity));
   }
 }
 

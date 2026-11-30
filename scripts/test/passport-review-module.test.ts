@@ -3,11 +3,11 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   etherscanKey, formatReviews, replayRoles, reviewSafe, ROLES_TOPICS,
-  type EtherscanLog, type ModuleFacts, type RolesEventName, type SafeFacts,
+  type EtherscanLog, type ModuleFacts, type RolesEventName, type ModuleReviewFacts,
 } from '../passport-review-module';
 
 const FIXTURE = path.join(import.meta.dirname, 'fixtures/passport-review-module/magpie-ethereum.json');
-const magpie = (): SafeFacts => JSON.parse(readFileSync(FIXTURE, 'utf8')) as SafeFacts;
+const magpie = (): ModuleReviewFacts => JSON.parse(readFileSync(FIXTURE, 'utf8')) as ModuleReviewFacts;
 
 const SAFE = '0xf433c2a2d6facecdd9edd7b8ce9ceaab96f41866';
 const MODULE = '0xed5bd8416d59b05dd643f334dc9c858abe67b973';
@@ -45,13 +45,13 @@ function scopeFunction(operators: number[], block: number): EtherscanLog {
   return log('ScopeFunction', [word(ROLE), word(TARGET), selectorWord(SELECTOR), uint(0xa0), uint(0), conditions], block);
 }
 
-function withModule(facts: SafeFacts, change: (m: ModuleFacts) => ModuleFacts): SafeFacts {
+function withModule(facts: ModuleReviewFacts, change: (m: ModuleFacts) => ModuleFacts): ModuleReviewFacts {
   return { ...facts, modules: facts.modules.map(change) };
 }
 
 const addLogs = (...logs: EtherscanLog[]) => (m: ModuleFacts): ModuleFacts => ({ ...m, logs: [...m.logs, ...logs] });
 
-function reasons(facts: SafeFacts): string[] {
+function reasons(facts: ModuleReviewFacts): string[] {
   return reviewSafe(facts).flatMap((r) => r.disqualifiers);
 }
 
@@ -111,7 +111,7 @@ describe('replaying Roles v2 events', () => {
 });
 
 describe('disqualifiers', () => {
-  const block = (facts: SafeFacts) => facts.block - 1;
+  const block = (facts: ModuleReviewFacts) => facts.block - 1;
 
   it('refuses a history with a SetAllowance event', () => {
     // #given

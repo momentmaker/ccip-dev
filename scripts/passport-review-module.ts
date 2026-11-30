@@ -1,22 +1,22 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { addressWord, decodeArray, decodeString, decodeTuple, decodeValue, encodeCall, rpcRequest, toHex, uintWord, type HttpDeps } from '@ccip-dev/core';
+import {
+  addressWord, decodeArray, decodeString, decodeTuple, decodeValue, encodeCall, minimalProxy, MODULE_PAGE, readStorageRoot, rpcRequest, SAFE_SENTINEL, toHex, uintWord,
+  ZODIAC_ROLES_V2_MASTERCOPY, type HttpDeps, type PinnedChain,
+} from '@ccip-dev/core';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ETHERSCAN = 'https://api.etherscan.io/v2/api';
 const USAGE = 'usage: pnpm passport:review-module <chain name from config/endpoints.json> <Safe address> [--simulate-on <chain name> <module of the same mastercopy>] [--record <fixture file>]';
 /** KTD8: far enough behind the head that the explorer has indexed the block and a reorg is unlikely. */
 const REVIEW_LAG_S = 300;
-const MODULE_PAGE = 10;
 const LOG_PAGE = 1000;
 const LOG_PAGES_MAX = 10;
 const TX_PAGE = 100;
-const SAFE_SENTINEL = '0x0000000000000000000000000000000000000001';
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
-/** Zodiac Roles v2, listed with its MultiSendUnwrapper in zodiaceco/zodiac-modifier-roles README.md at a14c836c493b518b0843aea436c9fb6f9d386b70. */
-const ROLES_V2_MASTERCOPY = '0x9646fdad06d3e24444381f44362a3b0eb343d337';
+/** The Roles v2 MultiSendUnwrapper, listed in zodiaceco/zodiac-modifier-roles README.md at a14c836c493b518b0843aea436c9fb6f9d386b70. */
 const MULTISEND_UNWRAPPERS = ['0x93b7fcbc63ed8a3a24b59e1c3e6649d50b7427c0'];
 /** safe-global/safe-deployments src/assets/v1.3.0, v1.4.1 and v1.5.0, multi_send.json and multi_send_call_only.json, every deployment type. */
 const SAFE_MULTISENDS = [
@@ -32,7 +32,6 @@ const TRACE_RPCS: Record<string, string[]> = {
   'ethereum-mainnet-arbitrum-1': ['https://arb-one.api.pocket.network'],
 };
 
-const EIP1167 = /^0x363d3d373d3d3d363d73([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3$/;
 const EIP1967_IMPLEMENTATION_SLOT = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
 const SELECTORS = {
   getModulesPaginated: '0xcc2f8452',
@@ -136,7 +135,7 @@ export interface ModuleFacts {
   storageRoot: string | null;
 }
 
-export interface SafeFacts {
+export interface ModuleReviewFacts {
   recorded?: string;
   chain: string;
   chainId: number;
@@ -337,7 +336,11 @@ export function permissionsOf(state: ModuleState): Permission[] {
   ]);
 }
 
-export const mastercopyOf = (code: string): string | null => EIP1167.exec(code.toLowerCase())?.[1]?.replace(/^/, '0x') ?? null;
+export function mastercopyOf(code: string): string | null {
+  const lower = code.toLowerCase();
+  const candidate = `0x${lower.slice(22, 62)}`;
+  return lower === minimalProxy(candidate) ? candidate : null;
+}
 
 function proxyReason(facts: ModuleFacts, address: string): string | null {
   const contract = facts.contracts[address];
@@ -372,9 +375,9 @@ function simulationReasons(simulation: Simulation, mastercopy: string | null): s
 }
 
 /** KTD4 and KTD7: every reason the module cannot be pinned. */
-function disqualify(facts: SafeFacts, m: ModuleFacts, state: ModuleState, permissions: readonly Permission[], mastercopy: string | null): string[] {
+function disqualify(facts: ModuleReviewFacts, m: ModuleFacts, state: ModuleState, permissions: readonly Permission[], mastercopy: string | null): string[] {
   const reasons: string[] = [];
-  if (mastercopy !== ROLES_V2_MASTERCOPY) reasons.push(`the module is not an EIP-1167 clone of the Roles v2 mastercopy ${ROLES_V2_MASTERCOPY}`);
+  if (mastercopy !== ZODIAC_ROLES_V2_MASTERCOPY) reasons.push(`the module is not an EIP-1167 clone of the Roles v2 mastercopy ${ZODIAC_ROLES_V2_MASTERCOPY}`);
   for (const u of state.undecoded) reasons.push(`event ${u.topic} at block ${u.block} (tx ${u.tx}) is not decoded`);
   for (const a of state.allowances) reasons.push(`SetAllowance for ${a.key} at block ${a.block}`);
   if (state.owner !== facts.safe) reasons.push(`the module's owner ${state.owner ?? 'unknown'} is not the Safe`);
@@ -398,7 +401,7 @@ function disqualify(facts: SafeFacts, m: ModuleFacts, state: ModuleState, permis
   return reasons;
 }
 
-export function reviewSafe(facts: SafeFacts): ModuleReview[] {
+export function reviewSafe(facts: ModuleReviewFacts): ModuleReview[] {
   return facts.modules.map((m) => {
     const state = replayRoles(m.logs, facts.block);
     const permissions = permissionsOf(state);
@@ -450,7 +453,7 @@ function simulationLine(simulation: Simulation): string {
   return `- Role-use simulation: ${simulation.tx} replayed at block ${simulation.block} on ${simulation.chain} against ${simulation.module}${simulation.reverted ? ', reverts' : ''}; wrote ${written.join(', ') || 'nothing'}`;
 }
 
-function moduleSection(facts: SafeFacts, m: ModuleFacts, review: ModuleReview): string[] {
+function moduleSection(facts: ModuleReviewFacts, m: ModuleFacts, review: ModuleReview): string[] {
   const s = review.state;
   return [
     `## Module ${m.module}`,
@@ -474,7 +477,7 @@ function moduleSection(facts: SafeFacts, m: ModuleFacts, review: ModuleReview): 
   ];
 }
 
-export function formatReviews(facts: SafeFacts, reviews: readonly ModuleReview[]): string {
+export function formatReviews(facts: ModuleReviewFacts, reviews: readonly ModuleReview[]): string {
   return [
     `# Module review: Safe ${facts.safe} on ${facts.chain} (chain id ${facts.chainId}), block ${facts.block}, ${facts.reviewed}`,
     '',
@@ -494,6 +497,7 @@ interface Chain {
   name: string;
   chainId: number;
   rpcUrl: string;
+  proofRpcUrl: string | undefined;
 }
 
 interface Network {
@@ -625,15 +629,14 @@ async function simulate(net: Network, chain: Chain, module: string, block: numbe
   return { error: `debug_traceCall failed on every endpoint: ${failures.join('; ')}` };
 }
 
-/** The configured endpoint first; Ethereum's serves eth_getProof only at its head, so the trace endpoints follow it. */
+const pinnedAt = (rpcUrl: string, chainId: number, block: number): PinnedChain => ({ rpcUrl, chainId, block, blockHash: '', timestamp: 0, multicall3: false });
+
+/** The configured endpoint, then the proof endpoint, then the trace endpoints: Ethereum's configured one serves eth_getProof only at its head. None answering leaves the root unread, which refuses the pin. */
 async function storageRoot(net: Network, chain: Chain, address: string, block: number): Promise<string | null> {
-  for (const url of [chain.rpcUrl, ...(TRACE_RPCS[chain.name] ?? [])]) {
-    try {
-      const proof = (await rpc(net, url, 'eth_getProof', [address, [], toHex(block)])) as { storageHash?: unknown };
-      if (typeof proof?.storageHash === 'string') return proof.storageHash.toLowerCase();
-    } catch {
-      // A refusal here leaves the next endpoint to answer; none answering leaves the root unread, which refuses the pin.
-    }
+  const urls = new Set([chain.rpcUrl, ...(chain.proofRpcUrl === undefined ? [] : [chain.proofRpcUrl]), ...(TRACE_RPCS[chain.name] ?? [])]);
+  for (const url of urls) {
+    const root = await readStorageRoot(net.deps, pinnedAt(url, chain.chainId, block), address);
+    if (root.status === 'answered') return root.data;
   }
   return null;
 }
@@ -671,11 +674,11 @@ function parseArgs(argv: readonly string[]): Args {
 async function chainNamed(name: string): Promise<Chain> {
   const read = async <T>(file: string) => JSON.parse(await readFile(path.join(ROOT, file), 'utf8')) as T;
   const directory = await read<{ chains: Record<string, { chainId: number; name: string }> }>('config/ccip-directory.json');
-  const endpoints = await read<{ rpc: Record<string, string> }>('config/endpoints.json');
+  const endpoints = await read<{ rpc: Record<string, string>; proofs?: Record<string, string> }>('config/endpoints.json');
   const chainId = Object.values(directory.chains).find((c) => c.name === name)?.chainId;
   const rpcUrl = endpoints.rpc[name];
   if (chainId === undefined || rpcUrl === undefined) throw new Error(`${name} needs an entry in config/ccip-directory.json and config/endpoints.json`);
-  return { name, chainId, rpcUrl };
+  return { name, chainId, rpcUrl, proofRpcUrl: endpoints.proofs?.[name] };
 }
 
 async function main(): Promise<void> {
@@ -689,7 +692,7 @@ async function main(): Promise<void> {
   };
   const modules: ModuleFacts[] = [];
   for (const module of await enabledModules(net, chain, args.safe, block)) modules.push(await gatherModule(net, chain, module, block, simulateOn));
-  const facts: SafeFacts = { chain: chain.name, chainId: chain.chainId, safe: args.safe, block, reviewed: new Date(net.deps.clock()).toISOString().slice(0, 10), modules };
+  const facts: ModuleReviewFacts = { chain: chain.name, chainId: chain.chainId, safe: args.safe, block, reviewed: new Date(net.deps.clock()).toISOString().slice(0, 10), modules };
   if (args.record !== null) {
     const recorded = `Etherscan v2 logs and transactions, ${chain.rpcUrl} reads and the trace endpoints' simulation and eth_getProof, at block ${block} on ${facts.reviewed}; the simulation keeps only the trace's post state`;
     await writeFile(args.record, `${JSON.stringify({ recorded, ...facts }, null, 2)}\n`);

@@ -50,7 +50,7 @@ const DIRECTORY_CHAINS: Readonly<Record<string, { chainId: number; tokenAdminReg
 const TOP_SETTINGS = ['administrator', 'pendingAdministrator', 'pool', 'poolType', 'hooks', 'allowedFinality'] as const satisfies readonly (keyof RawSettings)[];
 const LANE_SETTINGS = ['remoteToken', 'remotePools', 'outbound', 'inbound', 'fastOutbound', 'fastInbound', 'poolVerifiers', 'laneVerifiers'] as const satisfies readonly (keyof RawLane)[];
 const RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.rpc;
-const PROOF_RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.proofs;
+const PROOF_RPC_BY_NAME: Readonly<Record<string, string>> = endpoints.proofs ?? {};
 
 /**
  * KTD17: one reading per chain per day inside the hourly cron. From 01:00 UTC each run reads chains within its budget;
