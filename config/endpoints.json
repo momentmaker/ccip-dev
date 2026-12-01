@@ -70,7 +70,7 @@
     "rootstock-mainnet": "https://mycrypto.rsk.co",
     "sei-mainnet": "https://evm-rpc.sei-apis.com",
     "shibarium-mainnet": "https://rpc.shibarium.shib.io",
-    "solana-mainnet": "https://api.mainnet-beta.solana.com",
+    "solana-mainnet": "https://solana.api.pocket.network",
     "soneium-mainnet": "https://rpc.soneium.org",
     "sonic-mainnet": "https://rpc.soniclabs.com",
     "stable-mainnet": "https://rpc.stable.xyz",
@@ -105,7 +105,7 @@
     "https://eth.api.pocket.network",
     "https://xrpc.cl/eth"
   ],
-  "solanaHistory": "https://api.mainnet-beta.solana.com",
+  "solanaHistory": "https://solana.api.pocket.network",
   "proofs": {
     "ethereum-mainnet": "https://xrpc.cl/eth"
   }
