@@ -23,4 +23,5 @@ export interface Env {
   PASSPORT?: string;
   PASSPORT_PUBLIC?: string;
   PASSPORT_SOLANA?: string;
+  HELIUS_API_KEY?: string;
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { postJsonRpc, type JsonRpcCall } from './eth-rpc';
-import { ChainReadError, rpcRequest } from './evm-read';
+import { ChainReadError, endpointName, rpcRequest } from './evm-read';
 import type { HttpDeps } from './http';
 
 const COMMITMENT = 'finalized';
@@ -65,7 +65,7 @@ const Transaction = z
 async function call<S extends z.ZodType>(deps: HttpDeps, rpcUrl: string, method: string, params: unknown[], schema: S): Promise<z.output<S>> {
   const answer = await rpcRequest(deps, rpcUrl, method, params, solanaRpc);
   const parsed = schema.safeParse(answer);
-  if (!parsed.success) throw new ChainReadError('endpoint', `${rpcUrl}: ${method} answered malformed: ${JSON.stringify(answer)?.slice(0, 200)}`);
+  if (!parsed.success) throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: ${method} answered malformed: ${JSON.stringify(answer)?.slice(0, 200)}`);
   return parsed.data;
 }
 
@@ -104,7 +104,7 @@ export async function getAccountsBatched(deps: HttpDeps, rpcUrl: string, keys: r
   for (let i = 0; i < keys.length; i += MAX_ACCOUNTS_PER_CALL) {
     const batch = keys.slice(i, i + MAX_ACCOUNTS_PER_CALL);
     const read = await getMultipleAccounts(deps, rpcUrl, batch, dataSlice);
-    if (read.accounts.length !== batch.length) throw new ChainReadError('endpoint', `${rpcUrl}: getMultipleAccounts answered ${read.accounts.length} accounts for ${batch.length} keys`);
+    if (read.accounts.length !== batch.length) throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: getMultipleAccounts answered ${read.accounts.length} accounts for ${batch.length} keys`);
     accounts.push(...read.accounts);
     slot = Math.min(slot ?? read.slot, read.slot);
   }
@@ -114,7 +114,7 @@ export async function getAccountsBatched(deps: HttpDeps, rpcUrl: string, keys: r
 /** The unix time of a slot's block; a node holding no time for it fails the chain, as the reading cannot be dated. */
 export async function getBlockTime(deps: HttpDeps, rpcUrl: string, slot: number): Promise<number> {
   const time = await call(deps, rpcUrl, 'getBlockTime', [slot], z.number().int().nullable());
-  if (time === null) throw new ChainReadError('endpoint', `${rpcUrl}: getBlockTime holds no time for slot ${slot}`);
+  if (time === null) throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: getBlockTime holds no time for slot ${slot}`);
   return time;
 }
 
