@@ -124,7 +124,7 @@ async function seed(chains: NetworkInfo[], tokens: SeedToken[]): Promise<void> {
   }
 }
 
-const ON = { PASSPORT: 'on', PASSPORT_PUBLIC: 'off' };
+const ON = { PASSPORT: 'on', PASSPORT_PUBLIC: 'off', PASSPORT_SOLANA: 'off' };
 
 interface Run {
   alerts: Harness['alerts'];
