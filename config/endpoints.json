@@ -11,7 +11,6 @@
     "berachain-mainnet": "https://rpc.berachain.com",
     "binance_smart_chain-mainnet": "https://bsc-dataseed.bnbchain.org",
     "binance_smart_chain-mainnet-opbnb-1": "https://opbnb-mainnet-rpc.bnbchain.org",
-    "bitcoin-mainnet-bitlayer-1": "https://rpc.bitlayer.org",
     "bitcoin-mainnet-bob-1": "https://rpc.gobob.xyz",
     "bitcoin-mainnet-bsquared-1": "https://rpc.bsquared.network",
     "bitcoin-merlin-mainnet": "https://rpc.merlinchain.io",
@@ -51,9 +50,7 @@
     "hyperliquid-mainnet": "https://rpc.hyperliquid.xyz/evm",
     "jovay-mainnet": "https://rpc.jovay.io",
     "kaia-mainnet": "https://public-en.node.kaia.io",
-    "kusama-mainnet-moonriver": "https://moonriver.drpc.org",
     "lens-mainnet": "https://rpc.lens.xyz",
-    "lisk-mainnet": "https://lisk.drpc.org",
     "megaeth-mainnet": "https://megaeth.drpc.org",
     "metal-mainnet": "https://rpc.metall2.com",
     "monad-mainnet": "https://monad-mainnet.drpc.org",
@@ -63,9 +60,10 @@
     "plasma-mainnet": "https://rpc.plasma.to",
     "plume-mainnet": "https://plume.drpc.org",
     "polkadot-mainnet-astar": "https://evm.astar.network",
-    "polygon-mainnet": "https://polygon-bor-rpc.publicnode.com",
+    "polkadot-mainnet-moonbeam": "https://moonbeam.drpc.org",
+    "polygon-mainnet": "https://xrpc.cl/polygon",
     "polygon-mainnet-katana": "https://katana.drpc.org",
-    "robinhood-mainnet": "https://robinhood.api.pocket.network",
+    "robinhood-mainnet": "https://rpc.mainnet.chain.robinhood.com",
     "ronin-mainnet": "https://api.roninchain.com/rpc",
     "rootstock-mainnet": "https://mycrypto.rsk.co",
     "sei-mainnet": "https://evm-rpc.sei-apis.com",
@@ -102,8 +100,7 @@
     "tac-mainnet": "https://tac.blockscout.com"
   },
   "ethereumLogs": [
-    "https://eth.api.pocket.network",
-    "https://xrpc.cl/eth"
+    "https://eth.api.pocket.network"
   ],
   "solanaHistory": "https://solana.api.pocket.network",
   "proofs": {
