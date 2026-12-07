@@ -2,9 +2,9 @@ import { keccak_256 } from '@noble/hashes/sha3.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { describe, expect, it } from 'vitest';
 import { encodeCall, MULTICALL3, uintWord, type EvmCall } from '../src/evm-abi';
-import { openChain, readCalls, readCode, readStorage, readStorageRoot, type CallResult } from '../src/evm-read';
+import { endpointName, openChain, readCalls, rpcRequest, readCode, readStorage, readStorageRoot, type CallResult } from '../src/evm-read';
 import type { HttpDeps } from '../src/http';
-import { evmCallKey, fakeEvmChain, fakeFetch, type FakeEvmChain, type FakeEvmChainOptions, type RecordedCall } from '../src/testing';
+import { evmCallKey, fakeEvmChain, fakeFetch, jsonResponse, type FakeEvmChain, type FakeEvmChainOptions, type RecordedCall } from '../src/testing';
 import recorded from './fixtures/evm/ethereum-link-pool.json';
 
 const selector = (signature: string) => `0x${bytesToHex(keccak_256(utf8ToBytes(signature))).slice(0, 8)}`;
@@ -282,5 +282,36 @@ describe('readStorageRoot', () => {
   it('fails the read when the answer carries no storageHash', async () => {
     const { root } = await readRoot({ storageRoots: { [MODULE]: 'malformed' } });
     expect(root).toEqual({ status: 'failed', reason: 'malformed answer' });
+  });
+});
+
+describe('endpointName', () => {
+  it('drops the query string that may carry an API key', () => {
+    expect(endpointName('https://rpc.example/?api-key=SECRET123')).toBe('https://rpc.example');
+  });
+
+  it('keeps a path other than the root, without its fragment', () => {
+    expect(endpointName('https://rpc.example/v2/abc?x=1#top')).toBe('https://rpc.example/v2/abc');
+  });
+
+  it('names a string that does not parse as an endpoint without echoing it', () => {
+    expect(endpointName('not a url SECRET123')).toBe('[endpoint]');
+  });
+});
+
+describe('rpcRequest error messages', () => {
+  const KEYED = 'https://rpc.example/?api-key=SECRET123';
+  const deps = (status: number): HttpDeps => ({ fetch: fakeFetch(() => jsonResponse({}, status)), sleep: async () => {}, clock: () => 0 });
+
+  it('names a refusing endpoint without its query string', async () => {
+    const err = await rpcRequest(deps(403), KEYED, 'eth_chainId', []).catch((e: Error) => e);
+    expect(err).toMatchObject({ name: 'ChainReadError', message: expect.stringContaining('https://rpc.example') });
+    expect((err as Error).message).not.toContain('SECRET123');
+  });
+
+  it('names an endpoint that keeps failing without its query string', async () => {
+    const err = await openChain(deps(500), KEYED, { chainId: 1 }).catch((e: Error) => e);
+    expect((err as Error).message).toContain('https://rpc.example');
+    expect((err as Error).message).not.toContain('SECRET123');
   });
 });

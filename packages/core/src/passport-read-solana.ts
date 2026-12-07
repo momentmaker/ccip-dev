@@ -1,7 +1,7 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { bySelector, canonicalHex } from './addresses';
 import { base58Encode } from './base58';
-import { ChainReadError, READ_DEFAULTS } from './evm-read';
+import { ChainReadError, endpointName, READ_DEFAULTS } from './evm-read';
 import type { HttpDeps } from './http';
 import type { Party, PoolType, PoolVerifiers, RateLimit, RawLane, RawSettings, Readable, RowReading, SOLANA_POOL_TYPES } from './passport-read';
 import {
@@ -74,7 +74,7 @@ async function nodeStep<T>(rpcUrl: string, what: string, step: () => Promise<T>)
     return await step();
   } catch (err) {
     if (err instanceof ChainReadError) throw err;
-    throw new ChainReadError('endpoint', `${rpcUrl}: ${what} failed: ${err instanceof Error ? err.message : String(err)}`);
+    throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: ${what} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -278,7 +278,7 @@ function readRow(ctx: ReadContext, row: Row): RowReading {
 export async function readSolanaChain(deps: HttpDeps, rpcUrl: string, input: SolanaChainInput, options: SolanaReadOptions = {}): Promise<SolanaChainReading> {
   const { maxAgeS = READ_DEFAULTS.maxAgeS } = options;
   const genesis = await nodeStep(rpcUrl, 'getGenesisHash', () => getGenesisHash(deps, rpcUrl));
-  if (genesis !== SOLANA_MAINNET_GENESIS) throw new ChainReadError('wrong-chain', `${rpcUrl} serves genesis ${genesis}, expected Solana mainnet's ${SOLANA_MAINNET_GENESIS}`);
+  if (genesis !== SOLANA_MAINNET_GENESIS) throw new ChainReadError('wrong-chain', `${endpointName(rpcUrl)} serves genesis ${genesis}, expected Solana mainnet's ${SOLANA_MAINNET_GENESIS}`);
 
   const accounts = new Accounts(deps, rpcUrl);
   const rows: Row[] = input.tokens.map((mint) => ({ mint, registryAddress: derived(() => tokenAdminRegistryAddress(mint)), registry: null, table: null, laneKeys: null }));
@@ -317,7 +317,7 @@ export async function readSolanaChain(deps: HttpDeps, rpcUrl: string, input: Sol
   const slot = accounts.lowestSlot!;
   const timestamp = await nodeStep(rpcUrl, 'getBlockTime', () => getBlockTime(deps, rpcUrl, slot));
   const ageS = deps.clock() / 1000 - timestamp;
-  if (ageS > maxAgeS) throw new ChainReadError('stale-node', `${rpcUrl} read Solana at slot ${slot}, ${Math.round(ageS)} s old, over the ${maxAgeS} s limit`);
+  if (ageS > maxAgeS) throw new ChainReadError('stale-node', `${endpointName(rpcUrl)} read Solana at slot ${slot}, ${Math.round(ageS)} s old, over the ${maxAgeS} s limit`);
 
   const ctx: ReadContext = { accounts, remoteChains: input.remoteChains, programData };
   return { slot, timestamp, readOn: dayOf(new Date(timestamp * 1000)), readings: rows.map((row) => readRow(ctx, row)) };

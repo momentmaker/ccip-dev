@@ -152,6 +152,9 @@ const listedSince = (c: RunContext) => new Date(c.deps.now().getTime() - LISTED_
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** Solana's endpoint when the HELIUS_API_KEY secret is set; the key rides in the query string, which error messages never print. */
+const HELIUS_RPC = 'https://mainnet.helius-rpc.com/?api-key=';
+
 type ChainReader = { family: 'evm'; rpcUrl: string; proofRpcUrl?: string; registry: string } | { family: 'solana'; rpcUrl: string; historyRpcUrl: string };
 type ChainAccess = { design: DesignReason } | { design: null; reader: ChainReader };
 
@@ -159,9 +162,13 @@ type ChainAccess = { design: DesignReason } | { design: null; reader: ChainReade
  * KTD8: rows on a chain with a design reason are never read, and every result on them is "not readable" with that reason.
  * Solana is readable only where its switch lets it be (KTD6); every other non-EVM chain stays `non-evm-chain`.
  */
-function chainAccess(ref: ChainRef | undefined, solanaReadable: boolean): ChainAccess {
+function chainAccess(ref: ChainRef | undefined, solanaReadable: boolean, heliusKey?: string): ChainAccess {
   if (ref === undefined) return { design: 'no-endpoint' };
   if (solanaReadable && ref.family === 'SVM' && ref.selector === SOLANA_SELECTOR) {
+    if (heliusKey) {
+      const helius = `${HELIUS_RPC}${encodeURIComponent(heliusKey)}`;
+      return { design: null, reader: { family: 'solana', rpcUrl: helius, historyRpcUrl: helius } };
+    }
     const rpcUrl = RPC_BY_NAME[ref.name];
     return rpcUrl === undefined ? { design: 'no-endpoint' } : { design: null, reader: { family: 'solana', rpcUrl, historyRpcUrl: endpoints.solanaHistory } };
   }
@@ -193,7 +200,7 @@ async function chainsToRead(c: RunContext, today: string, solana: SolanaMode, dr
   const candidates = (await passportStore.listedChains(db, listedSince(c))).flatMap((selector) => {
     const ref = refs.get(selector);
     if (ref === undefined) return [];
-    const access = chainAccess(ref, solana !== 'off');
+    const access = chainAccess(ref, solana !== 'off', c.env.HELIUS_API_KEY);
     return access.design === null ? [{ ref, reader: access.reader, refs }] : [];
   });
   const states = await passportStore.chainStates(db, candidates.filter((ch) => !inDryState(ch, dry)).map((ch) => ch.ref.selector));
@@ -569,7 +576,7 @@ async function loadDayRows(c: RunContext, today: string, solanaReadable: boolean
     const dry = dryReadings?.get(key);
     const kept = storedRows.get(key);
     const stored = dry === undefined ? kept : { ...(kept ?? unreadRow(r)), reading: JSON.stringify(dry), read_day: dry.readOn };
-    const design = chainAccess(refs.get(r.chain), solanaReadable).design;
+    const design = chainAccess(refs.get(r.chain), solanaReadable, c.env.HELIUS_API_KEY).design;
     if (r.last_seen >= listedFrom) listed.push({ key, registry: r, stored, design, firstSeen: dayOf(r.first_seen) });
     else delisted.push({ registry: r, stored, design, delistedOn: stored?.delisted_day ?? today });
   }

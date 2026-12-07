@@ -4,7 +4,7 @@ import {
   evmCallKey, fakeEvmChain, fakeFetch, fakeSolanaNode, jsonResponse, solanaFixtureAccounts, type EvmHiccup, type FakeRoute, type RecordedCall, type RecordedSolanaAccount, type SolanaPoolFixture,
 } from '@ccip-dev/core/testing';
 import { env } from 'cloudflare:workers';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import directory from '../../config/ccip-directory.json';
 import endpoints from '../../config/endpoints.json';
 import burnMint151 from '../../packages/core/test/fixtures/passport/pools/ethereum-burn-mint-1.5.1.json';
@@ -124,7 +124,7 @@ async function seed(chains: NetworkInfo[], tokens: SeedToken[]): Promise<void> {
   }
 }
 
-const ON = { PASSPORT: 'on', PASSPORT_PUBLIC: 'off' };
+const ON = { PASSPORT: 'on', PASSPORT_PUBLIC: 'off', PASSPORT_SOLANA: 'off' };
 
 interface Run {
   alerts: Harness['alerts'];
@@ -1080,7 +1080,7 @@ describe('runPassport on Solana', () => {
   }
 
   /** Solana's endpoint holding LINK's recorded accounts and its parties', every slot's block at 00:30 UTC on `day`. */
-  function solanaRoute(day: string, spec: SolanaSpec = {}): FakeRoute {
+  function solanaRoute(day: string, spec: SolanaSpec = {}, answers = SOLANA_RPC): FakeRoute {
     const node = fakeSolanaNode({
       slot: LINK.slot,
       blockTime: Date.parse(`${day}T00:30:00.000Z`) / 1000,
@@ -1089,7 +1089,7 @@ describe('runPassport on Solana', () => {
     });
     const history = { getSignaturesForAddress: solanaPrincipals.signatures, getTransaction: solanaPrincipals.transactions } as Record<string, Record<string, unknown>>;
     return (url, init) => {
-      if (url !== SOLANA_RPC) return undefined;
+      if (url !== answers) return undefined;
       const { id, method, params } = JSON.parse(String(init?.body)) as { id: number; method: string; params: [string] };
       spec.onRequest?.(method);
       const recorded = history[method];
@@ -1102,6 +1102,7 @@ describe('runPassport on Solana', () => {
     hour?: number;
     ethereumCalls?: Record<string, RecordedCall>;
     solana?: (advance: (ms: number) => void) => SolanaSpec;
+    solanaUrl?: string;
     archive?: R2Bucket;
   }
 
@@ -1110,7 +1111,7 @@ describe('runPassport on Solana', () => {
     run(at(day, o.hour ?? 1), (advance) => [
       ETH_LANES,
       chainRoute({ chain: ETHEREUM, calls: o.ethereumCalls ?? burnMintCalls(SAFE), storage: BURN_MINT.storage }, day),
-      solanaRoute(day, o.solana?.(advance)),
+      solanaRoute(day, o.solana?.(advance), o.solanaUrl),
     ], switches, { archive: o.archive });
   const seedPair = () => seed([ETHEREUM, SOLANA], [{ chain: ETHEREUM, address: BURN_MINT.token }, { chain: SOLANA, address: LINK.mint }]);
 
@@ -1170,6 +1171,43 @@ describe('runPassport on Solana', () => {
     await pairDay(D1, SOLANA_DRY, { solana: () => ({ accounts: ownedBy(REUSD_VAULT) }) });
     // #then
     expect({ meta: await squadsMeta(), owner: poolOwnerKind(await dryShard()) }).toEqual({ meta: [], owner: 'squads' });
+  });
+
+  const HELIUS = 'https://mainnet.helius-rpc.com/?api-key=k-test';
+  const SOLANA_HELIUS = { ...SOLANA_DRY, HELIUS_API_KEY: 'k-test' };
+
+  it('reads Solana through Helius, and nothing through the configured endpoint, when HELIUS_API_KEY is set', async () => {
+    // #given
+    await seedPair();
+    // #when
+    const { urls } = await pairDay(D1, SOLANA_HELIUS, { solanaUrl: HELIUS });
+    // #then
+    expect({
+      dry: await solanaRows(await dryShard()),
+      helius: urls.filter((u) => u === HELIUS).length > 0,
+      configured: solanaUrls(urls),
+      unknownSolana: urls.filter((u) => u.includes('helius') && u !== HELIUS),
+    }).toEqual({ dry: [{ read_on: D1, unreadable: null }], helius: true, configured: 0, unknownSolana: [] });
+  });
+
+  it('keeps the Helius key out of the warning and alerts when Helius refuses the Worker', async () => {
+    // #given Helius answering HTTP 403 to every request
+    await seedPair();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const refused: FakeRoute = (url) => (url === HELIUS ? new Response('forbidden', { status: 403 }) : undefined);
+    // #when
+    try {
+      const { alerts } = await run(at(D1, 1), () => [ETH_LANES, chainRoute({ chain: ETHEREUM, calls: burnMintCalls(SAFE), storage: BURN_MINT.storage }, D1), refused], SOLANA_HELIUS);
+      // #then
+      const warnings = warn.mock.calls.map((args) => args.map(String).join(' '));
+      const texts = [...warnings, ...alerts.map((a) => a.text)];
+      expect({
+        warnedSolana: warnings.some((w) => w.includes(SOLANA.name) && w.includes('https://mainnet.helius-rpc.com')),
+        leaked: texts.filter((t) => t.includes('k-test')),
+      }).toEqual({ warnedSolana: true, leaked: [] });
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('reads and evaluates the EVM chains, skipping Solana, when the dry state cannot be loaded, and alerts', async () => {

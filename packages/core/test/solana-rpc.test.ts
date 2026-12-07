@@ -137,3 +137,14 @@ describe('getTransaction', () => {
     expect(await getTransaction(depsWith(node.route), RPC, 'sig1')).toBeNull();
   });
 });
+
+describe('Solana error messages', () => {
+  const KEYED = 'https://rpc.example/?api-key=SECRET123';
+
+  it('names a node answering malformed without its query string', async () => {
+    const deps: HttpDeps = { fetch: fakeFetch(() => jsonResponse({ jsonrpc: '2.0', id: 1, result: 42 })), sleep: async () => {}, clock: () => 0 };
+    const err = await getGenesisHash(deps, KEYED).catch((e: Error) => e);
+    expect((err as Error).message).toContain('https://rpc.example');
+    expect((err as Error).message).not.toContain('SECRET123');
+  });
+});

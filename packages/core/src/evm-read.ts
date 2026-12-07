@@ -57,6 +57,16 @@ function isRetryable(err: unknown): boolean {
   return transport || err.message === NO_RESULT || RETRYABLE.test(err.message);
 }
 
+/** An endpoint as error messages name it: origin and path, never the query string, which may carry an API key. */
+export function endpointName(url: string): string {
+  try {
+    const { origin, pathname } = new URL(url);
+    return pathname === '/' ? origin : `${origin}${pathname}`;
+  } catch {
+    return '[endpoint]';
+  }
+}
+
 /**
  * One JSON-RPC request, retried on a retryable error; after the last attempt the endpoint counts as no longer answering.
  * An HTTP 429 or 503 gets a longer schedule, or the wait its Retry-After asks for, up to MAX_RETRY_AFTER_MS. `call` makes
@@ -76,11 +86,11 @@ export async function rpcRequest(deps: HttpDeps, rpcUrl: string, method: string,
       return await call(timed, rpcUrl, method, params);
     } catch (err) {
       if (!isRetryable(err)) {
-        if (REFUSED_STATE.test(messageOf(err))) throw new ChainReadError('endpoint', `${rpcUrl}: ${method} refused: ${messageOf(err)}`);
+        if (REFUSED_STATE.test(messageOf(err))) throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: ${method} refused: ${messageOf(err)}`);
         throw err;
       }
       const limited = RATE_LIMITED.test(messageOf(err));
-      if (attempt >= (limited ? RATE_LIMITED_ATTEMPTS : ATTEMPTS)) throw new ChainReadError('endpoint', `${rpcUrl}: ${method} failed ${attempt} times, last with ${messageOf(err)}`);
+      if (attempt >= (limited ? RATE_LIMITED_ATTEMPTS : ATTEMPTS)) throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: ${method} failed ${attempt} times, last with ${messageOf(err)}`);
       const backoff = (limited ? RATE_LIMITED_BACKOFF_MS : BACKOFF_MS) * 2 ** (attempt - 1);
       await deps.sleep(limited ? Math.min(last.retryAfterMs ?? backoff, MAX_RETRY_AFTER_MS) : backoff);
     }
@@ -92,7 +102,7 @@ async function openingStep<T>(deps: HttpDeps, rpcUrl: string, method: string, pa
     return parse(await rpcRequest(deps, rpcUrl, method, params));
   } catch (err) {
     if (err instanceof ChainReadError) throw err;
-    throw new ChainReadError('endpoint', `${rpcUrl}: ${method} failed: ${messageOf(err)}`);
+    throw new ChainReadError('endpoint', `${endpointName(rpcUrl)}: ${method} failed: ${messageOf(err)}`);
   }
 }
 
@@ -118,14 +128,14 @@ async function multicallMatches(deps: HttpDeps, rpcUrl: string, chainId: number,
 export async function openChain(deps: HttpDeps, rpcUrl: string, options: OpenChainOptions): Promise<PinnedChain> {
   const { chainId, lastBlock = null, confirmations = READ_DEFAULTS.confirmations, maxAgeS = READ_DEFAULTS.maxAgeS } = options;
   const answeredId = await openingStep(deps, rpcUrl, 'eth_chainId', [], quantity);
-  if (answeredId !== BigInt(chainId)) throw new ChainReadError('wrong-chain', `${rpcUrl} serves chain ${answeredId}, expected ${chainId}`);
+  if (answeredId !== BigInt(chainId)) throw new ChainReadError('wrong-chain', `${endpointName(rpcUrl)} serves chain ${answeredId}, expected ${chainId}`);
   const block = Number(await openingStep(deps, rpcUrl, 'eth_blockNumber', [], quantity)) - confirmations;
-  if (lastBlock !== null && block < lastBlock) throw new ChainReadError('stale-node', `${rpcUrl} pins block ${block}, below the last accepted block ${lastBlock}`);
+  if (lastBlock !== null && block < lastBlock) throw new ChainReadError('stale-node', `${endpointName(rpcUrl)} pins block ${block}, below the last accepted block ${lastBlock}`);
   const blockTag = toHex(block);
   const header = await openingStep(deps, rpcUrl, 'eth_getBlockByNumber', [blockTag, false], (v) => BlockHeader.parse(v));
   const timestamp = Number(BigInt(header.timestamp));
   const ageS = deps.clock() / 1000 - timestamp;
-  if (ageS > maxAgeS) throw new ChainReadError('stale-node', `${rpcUrl} pins block ${block}, ${Math.round(ageS)} s old, over the ${maxAgeS} s limit`);
+  if (ageS > maxAgeS) throw new ChainReadError('stale-node', `${endpointName(rpcUrl)} pins block ${block}, ${Math.round(ageS)} s old, over the ${maxAgeS} s limit`);
   const multicall3 = await multicallMatches(deps, rpcUrl, chainId, blockTag);
   return { rpcUrl, chainId, block, blockHash: header.hash.toLowerCase(), timestamp, multicall3 };
 }
