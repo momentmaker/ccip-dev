@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown 0x688666df"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "robinhood-mainnet"
+address = "0x688666dfc8c0830b9e68373b90939321dcfc926c"
+note = "candidate: 50 of 50 messages in the last 7 days, $71556 in all, first seen 2026-11-04"
+

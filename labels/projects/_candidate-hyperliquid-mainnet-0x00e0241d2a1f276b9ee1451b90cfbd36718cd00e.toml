@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown 0x00e0241d"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "hyperliquid-mainnet"
+address = "0x00e0241d2a1f276b9ee1451b90cfbd36718cd00e"
+note = "candidate: 39 of 39 messages in the last 7 days, $5738 in all, first seen 2026-11-30"
+
