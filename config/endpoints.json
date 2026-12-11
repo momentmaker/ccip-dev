@@ -53,12 +53,12 @@
     "kaia-mainnet": "https://public-en.node.kaia.io",
     "kusama-mainnet-moonriver": "https://moonriver.drpc.org",
     "lens-mainnet": "https://rpc.lens.xyz",
-    "lisk-mainnet": "https://lisk.drpc.org",
     "megaeth-mainnet": "https://megaeth.drpc.org",
     "metal-mainnet": "https://rpc.metall2.com",
     "monad-mainnet": "https://monad-mainnet.drpc.org",
     "morph-mainnet": "https://rpc.morphl2.io",
     "neox-mainnet": "https://mainnet-1.rpc.banelabs.org",
+    "nexon-mainnet-henesys": "https://henesys-rpc.msu.io",
     "pharos-mainnet": "https://infra.originstake.com/pharos/evm",
     "plasma-mainnet": "https://rpc.plasma.to",
     "plume-mainnet": "https://plume.drpc.org",
@@ -103,7 +103,8 @@
   },
   "ethereumLogs": [
     "https://eth.api.pocket.network",
-    "https://xrpc.cl/eth"
+    "https://xrpc.cl/eth",
+    "https://ethereum-json-rpc.stakely.io"
   ],
   "solanaHistory": "https://solana.api.pocket.network",
   "proofs": {
