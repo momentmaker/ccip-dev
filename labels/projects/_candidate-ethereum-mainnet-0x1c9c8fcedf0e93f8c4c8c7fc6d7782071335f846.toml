@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "SafeProxy"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet"
+address = "0x1c9c8fcedf0e93f8c4c8c7fc6d7782071335f846"
+note = "candidate: 1 of 1 messages in the last 7 days, $472968 in all, first seen 2026-12-08"
+
