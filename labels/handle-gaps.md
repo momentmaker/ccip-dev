@@ -8,27 +8,29 @@ A wallet that calls the CCIP router itself is the sender of its message, so its 
 
 | Token | Name | Chain | Address | Group | Direct sends (7d) | USD (7d) | Explorer |
 |---|---|---|---|---|---|---|---|
-| SLX | Solstice | solana-mainnet | SLXdx4BUt2v9uJQNzWqSfzTJ9UKLUDsvxHFMEEdrfgq | 1166b296-fc41-5a0c-8255-0eb53a8eb999 | 405 | 33,603 | [link](https://solscan.io/token/SLXdx4BUt2v9uJQNzWqSfzTJ9UKLUDsvxHFMEEdrfgq) |
-| - | - | solana-mainnet | ZEUS1aR7aX8DFFJf5QjWj2ftDDdNTroMNGo8YoQm3Gq | - | 308 | 34,216 | [link](https://solscan.io/token/ZEUS1aR7aX8DFFJf5QjWj2ftDDdNTroMNGo8YoQm3Gq) |
-| USDC | USD Coin | ethereum-mainnet | 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 | 790e37b0-cd0c-5871-a9e2-b4c608aec010 | 210 | 10,696,979 | [link](https://eth.blockscout.com/token/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48) |
-| cbBTC | Coinbase Wrapped BTC | ethereum-mainnet-base-1 | 0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf | 347a5e6c-4b7b-53c7-819c-f809690e1051 | 201 | 9,862,436 | - |
-| - | - | binance_smart_chain-mainnet | 0xa2be3e48170a60119b5f0400c65f65f3158fbeee | - | 131 | 20,135 | - |
-| POWER | Power | ronin-mainnet | 0x394cef8bdd737ee24dbc9f43d0d5d2ab83136054 | a7a7e18a-c8bb-5486-8b50-00f3223488b5 | 122 | 220,581 | - |
-| LINK | ChainLink Token | ethereum-mainnet | 0x514910771af9ca656af840dff83e8264ecf986ca | 6127beed-c032-54e4-a739-cce5313ff620 | 86 | 371,298 | [link](https://eth.blockscout.com/token/0x514910771af9ca656af840dff83e8264ecf986ca) |
-| - | - | ethereum-mainnet | 0xf40c07d7cd45f291b93ca674db66a15c8a98957e | - | 70 | 169,153 | [link](https://eth.blockscout.com/token/0xf40c07d7cd45f291b93ca674db66a15c8a98957e) |
-| - | - | ethereum-mainnet-base-1 | 0x9f4c76f421f47b3c234f841f477897f1d895177d | - | 69 | 54,541 | - |
-| VSN | Vision | ethereum-mainnet | 0x699ccf919c1dfdfa4c374292f42cadc9899bf753 | 057f055f-7b04-5dfc-85f3-a96281e72a0c | 53 | 75,463 | [link](https://eth.blockscout.com/token/0x699ccf919c1dfdfa4c374292f42cadc9899bf753) |
-| - | - | polkadot-mainnet-astar | 0xd65ebeb53cd6a0b9eb22996af353f8224b4d8e49 | - | 49 | 6,643 | [link](https://blockscout.com/astar/token/0xd65ebeb53cd6a0b9eb22996af353f8224b4d8e49) |
-| ZYPTO | Zypto | solana-mainnet | EjmMzq3ey5LCdMVXnHRmkwV9CRfydWkcZpQdgC72rXtM | dea3bb1e-7cf6-5388-a6b8-f99a19303663 | 48 | 4,522 | [link](https://solscan.io/token/EjmMzq3ey5LCdMVXnHRmkwV9CRfydWkcZpQdgC72rXtM) |
-| USD1 | World Liberty Financial USD | solana-mainnet | USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB | 093dbee4-8ea6-5423-af62-d8a71738a8e1 | 39 | 1,948,974 | [link](https://solscan.io/token/USD1ttGY1N17NEEHLmELoaybftRBUSErhqYiQzvEmuB) |
-| - | - | ethereum-mainnet-base-1 | 0x219d33c44f771f2e2b2ce3cbf703b423cb19a357 | - | 34 | 0 | - |
-| WETH | Ronin Wrapped Ether | ronin-mainnet | 0xc99a6a985ed2cac1ef41640596c5a5f9f4e19ef5 | 5ae79b38-2def-5fa1-8a97-8b5f40c3009d | 33 | 87,770 | - |
+| STRN | Saturn | binance_smart_chain-mainnet | 0x9b0189b80c7041c98ce354531e039b8f0fa7258d | fde98666-7f41-5f0d-99a6-2bf54779f78f | 1690 | 7,290,847 | - |
+| POWER | Power | binance_smart_chain-mainnet | 0x9dc44ae5be187eca9e2a67e33f27a4c91cea1223 | a7a7e18a-c8bb-5486-8b50-00f3223488b5 | 500 | 1,742,277 | - |
+| SLX | Solstice | solana-mainnet | SLXdx4BUt2v9uJQNzWqSfzTJ9UKLUDsvxHFMEEdrfgq | 1166b296-fc41-5a0c-8255-0eb53a8eb999 | 178 | 23,973 | [link](https://solscan.io/token/SLXdx4BUt2v9uJQNzWqSfzTJ9UKLUDsvxHFMEEdrfgq) |
+| cbBTC | Coinbase Wrapped BTC | robinhood-mainnet | 0xcec185eb182c47d1ba1efc84e6959e18cd620be4 | 347a5e6c-4b7b-53c7-819c-f809690e1051 | 170 | 5,162,961 | - |
+| USDC | USD Coin | ethereum-mainnet | 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 | 790e37b0-cd0c-5871-a9e2-b4c608aec010 | 137 | 23,099,255 | [link](https://eth.blockscout.com/token/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48) |
+| - | - | ethereum-mainnet | 0xf091867ec603a6628ed83d274e835539d82e9cc8 | - | 77 | 172,060 | [link](https://eth.blockscout.com/token/0xf091867ec603a6628ed83d274e835539d82e9cc8) |
+| LINK | ChainLink Token | ethereum-mainnet | 0x514910771af9ca656af840dff83e8264ecf986ca | 6127beed-c032-54e4-a739-cce5313ff620 | 53 | 169,188 | [link](https://eth.blockscout.com/token/0x514910771af9ca656af840dff83e8264ecf986ca) |
+| - | - | polygon-mainnet | 0x1ca03ecf9bdcc9860c51745ba80968e34bcd00a4 | - | 30 | 0 | - |
+| - | - | ethereum-mainnet | 0xf40c07d7cd45f291b93ca674db66a15c8a98957e | - | 27 | 11,331 | [link](https://eth.blockscout.com/token/0xf40c07d7cd45f291b93ca674db66a15c8a98957e) |
+| - | - | ethereum-mainnet-base-1 | 0x9f4c76f421f47b3c234f841f477897f1d895177d | - | 26 | 9,218 | - |
+| syzUSD | Staked Yuzu USD | aptos-mainnet | 0x5763307032c1971376260ca48cc627eb7cfde4d021aabc6bce9ffb9c7aa30619 | d56976e6-0694-5c0c-8aa4-102d4b625d51 | 24 | 2,700,830 | - |
+| XSWAP | XSwap | ethereum-mainnet | 0x8fe815417913a93ea99049fc0718ee1647a2a07c | 5063d83a-2ec9-5bbe-a24b-fe53ba7ba5cd | 21 | 3,796 | [link](https://eth.blockscout.com/token/0x8fe815417913a93ea99049fc0718ee1647a2a07c) |
+| TRADE | Polytrade | binance_smart_chain-mainnet | 0xb75ba7ef520a5bd0a5d01108060be269642c4601 | 52f5ca80-6eed-590c-8a7a-0084f525471e | 21 | 2,122 | - |
+| PROS | Wrapped PROS | ethereum-mainnet | 0xb197e02499e6502733c6bce2eb39013c39a03147 | 65a0fcc8-0990-5d51-bfcb-1727cf76daa4 | 19 | 113,088 | [link](https://eth.blockscout.com/token/0xb197e02499e6502733c6bce2eb39013c39a03147) |
+| WETH | Ronin Wrapped Ether | ronin-mainnet | 0xc99a6a985ed2cac1ef41640596c5a5f9f4e19ef5 | 5ae79b38-2def-5fa1-8a97-8b5f40c3009d | 17 | 525,720 | - |
 
 ### By value, with no handle
 
 | Token | Name | Chain | Address | Group | USD (7d) | Explorer |
 |---|---|---|---|---|---|---|
-| kBTC | Kraken Wrapped Bitcoin | ethereum-mainnet-ink-1 | 0x73e0c0d45e048d25fc26fa3159b0aa04bfa4db98 | 99491fab-4ef4-573e-873b-44e9e7c1cac1 | 16,069,179 | - |
+| USDC | USD Coin | ethereum-mainnet | 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48 | 790e37b0-cd0c-5871-a9e2-b4c608aec010 | 23,802,954 | [link](https://eth.blockscout.com/token/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48) |
+| kBTC | Kraken Wrapped Bitcoin | ethereum-mainnet-ink-1 | 0x73e0c0d45e048d25fc26fa3159b0aa04bfa4db98 | 99491fab-4ef4-573e-873b-44e9e7c1cac1 | 17,010,809 | - |
+| USDC | USD Coin | ethereum-mainnet-arbitrum-1 | 0xaf88d065e77c8cc2239327c5edb3a432268e5831 | 790e37b0-cd0c-5871-a9e2-b4c608aec010 | 9,815,995 | - |
 
 ## Handles to research
 
@@ -36,4 +38,8 @@ Regenerated by the weekly label-candidates job.
 
 Add a chain's handle only with a source: the chain's own website or docs, on a page that links to the X account. Chains go in `labels/chain-x.json`. Leave out anything you cannot verify; it stays a plain name. See docs/runbook.md, "Labels and handles".
 
-Nothing to research this week.
+### Chains without an X handle
+
+| Chain | Selector |
+|---|---|
+| ethereum-mainnet-xlayer-1 | 3016212468291539606 |

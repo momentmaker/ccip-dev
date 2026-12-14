@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "ArbitrumBridgeSettler"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet-arbitrum-1"
+address = "0x6e97bf7184eee5549a47319cccc06e70e5a95e20"
+note = "candidate: 1 of 1 messages in the last 7 days, $1117723 in all, first seen 2026-12-11"
+
