@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "AaveGhoCcipBridge"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "plasma-mainnet"
+address = "0x035dec9dbe6dc0230ac05a760d9b6a70e7514243"
+note = "candidate: 1 of 1 messages in the last 7 days, $1100284 in all, first seen 2026-12-16"
+
