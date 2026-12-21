@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "ERC1967Proxy"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet-base-1"
+address = "0x8594b87b94e3c28e0dfd0ba193e8c75f5ec30c91"
+note = "candidate: 51 of 51 messages in the last 7 days, $0 in all, first seen 2026-12-11"
+
