@@ -566,7 +566,7 @@ Alerts arrive in the Telegram chat. Every sent alert also logs `{"alert_sent": <
 | `publish-catch-up` | A finalize finished its days but its publish (history files, site build trigger) failed, and the hourly re-publish failed too. The hourly run retries every hour (except 06:00, when the late finalize publishes) until `last_published_day` matches `last_finalize_day`; yesterday's daily posts after the first one that succeeds. Read the reason; a `D1 DB is overloaded` one usually clears on its own. |
 | `ingest-resume` | The ingest resume walk failed and was dropped. Nothing to do unless it repeats. |
 | `price-outlier` | A token amount valued above $10 billion was stored unpriced. Check the price of the listed token on DefiLlama. |
-| `price-jump` | A price refresh (or a detail fill's re-fetch) rejected a jump of more than 20×. Check the listed tokens on DefiLlama; if the move is real, accept it (see "Accept a real price jump"). |
+| `price-jump` | A price refresh (or a detail fill's re-fetch) rejected a jump of more than 20×. Check the listed tokens on DefiLlama; if the move is real, or the new price corrects a wrong stored one (a ~31× drop on a per-gram metal token is a per-ounce price fixed), accept it (see "Accept a real price jump"). |
 | `prices-fetch` | DefiLlama failed during detail valuation. Those tokens stay unpriced until finalize. |
 | `daily-usd-anomaly:<day>` | The day's USD moved over 10× against the trailing median. Check the day's top tokens for a bad price. |
 | `detail-schema:<path>` | A detail response failed validation. The raw copy is in `unparsed/<id>.json` in the archive bucket. |
@@ -675,9 +675,37 @@ a real move, write the new price into `prices_latest`:
 `pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "UPDATE prices_latest SET usd = <new price>, ts = '<now, ISO 8601 UTC>' WHERE llama_key = '<key from the alert>'"`
 
 The next refresh compares against that price. Messages valued while the jump was rejected keep the old price's
-value. To re-value a day, mark its messages holding the token as unpriced, then re-finalize the day (above):
+value. A jump can also be a correction, where the stored price was the wrong one: on 2026-12-21 DefiLlama moved the
+Auxite metal tokens (AUXG, AUXS, AUXPT, AUXPD, one gram each) from a per-troy-ounce price to a per-gram one, a 31×
+drop. Then the messages valued before the jump are wrong too. Either way, to re-value a day, mark its messages holding
+the token as unpriced:
 
-`pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "UPDATE messages SET unpriced = 1 WHERE day = '<day>' AND message_id IN (SELECT message_id FROM message_tokens WHERE chain = '<chain selector>' AND token = '<token address as stored, lowercase for EVM>')"`
+`pnpm --filter @ccip-dev/worker exec wrangler d1 execute ccip-dev --remote --command "UPDATE messages SET unpriced = 1 WHERE day = '<day>' AND EXISTS (SELECT 1 FROM message_tokens t WHERE t.message_id = messages.message_id AND t.chain = '<chain selector>' AND t.token = '<token address as stored, lowercase for EVM>')"`
+
+The `EXISTS` looks up each of the day's messages by the `message_tokens` primary key. An `IN (SELECT … FROM
+message_tokens WHERE token = …)` scans the whole table, which has no index on `token`.
+
+Then re-finalize the day (above) through `last_archived_day`, not `last_finalize_day`: set it to the day before the
+first day to re-value. The 06:00 run redoes that day and the two after it, refills the unpriced messages at the current
+price and republishes, while the 00:07 run and its daily broadcast carry on as usual. Once it has run, set
+`last_archived_day` back to its old value, or the 06:00 run keeps redoing and re-archiving every later day, three a run,
+and skips its re-finalize of yesterday until it catches up.
+
+To redo it at once rather than wait for 06:00, run the Worker locally against production and fire the late cron:
+
+1. **Write a scratch `wrangler.toml` outside the repo,** so no `.env` or `.dev.vars` loads: `worker/wrangler.toml`
+   with `main` set to the absolute path of `worker/src/index.ts`, `remote = true` on the D1 and both R2 bindings, no
+   `[triggers]`, and `BROADCASTS`, `MOMENTS`, `X_POSTS`, `PEG_PUBLIC`, `PASSPORT`, `PASSPORT_PUBLIC` and
+   `PASSPORT_SOLANA` all `"off"`. Give it no secrets: without `TELEGRAM_BOT_TOKEN` the run closes no poll and its
+   alerts only print (each still claims its hour of suppression, so read the runner's log), and without `GITHUB_DISPATCH_TOKEN` it starts no site build.
+2. **Start it** on a free port and check that its binding table lists no secret:
+   `pnpm --filter @ccip-dev/worker exec wrangler dev --config <scratch>/wrangler.toml --port <port> --test-scheduled`
+3. **Fire the late finalize,** away from the top of the hour and outside 23:55–00:30 and 05:50–06:20 UTC. The jobs
+   that sit out the finalize hours (`monthly-rollup`, `cre-retag`) do not know about this run. The request returns
+   when the run ends, about 4 minutes for three days:
+   `curl "http://localhost:<port>/cdn-cgi/local/scheduled?cron=0+6+*+*+*"`
+4. **Clean up:** set `last_archived_day` back, stop the runner by port (`lsof -nP -iTCP:<port> -sTCP:LISTEN` and its
+   `wrangler.js dev` parent) and confirm the port is free, then start the site build: `gh workflow run site.yml --ref main`.
 
 ### Missed Reserve outflow alert
 
