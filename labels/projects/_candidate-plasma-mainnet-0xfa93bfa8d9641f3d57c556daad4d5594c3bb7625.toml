@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "SafeProxy"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "plasma-mainnet"
+address = "0xfa93bfa8d9641f3d57c556daad4d5594c3bb7625"
+note = "candidate: 3 of 3 messages in the last 7 days, $572535 in all, first seen 2026-06-19"
+

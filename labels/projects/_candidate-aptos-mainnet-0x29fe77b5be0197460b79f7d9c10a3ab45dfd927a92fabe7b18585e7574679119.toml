@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown 0x29fe77b5"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "aptos-mainnet"
+address = "0x29fe77b5be0197460b79f7d9c10a3ab45dfd927a92fabe7b18585e7574679119"
+note = "candidate: 17 of 17 messages in the last 7 days, $152562 in all, first seen 2026-12-22"
+
