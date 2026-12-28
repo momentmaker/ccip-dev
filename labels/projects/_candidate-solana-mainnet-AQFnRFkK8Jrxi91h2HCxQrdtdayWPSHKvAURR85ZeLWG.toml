@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown AQFnRFkK8J"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "solana-mainnet"
+address = "AQFnRFkK8Jrxi91h2HCxQrdtdayWPSHKvAURR85ZeLWG"
+note = "candidate: 102 of 102 messages in the last 7 days, $6589 in all, first seen 2026-01-19"
+

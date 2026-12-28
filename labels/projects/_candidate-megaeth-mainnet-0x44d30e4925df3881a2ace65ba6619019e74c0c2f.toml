@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "SafeProxy"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "megaeth-mainnet"
+address = "0x44d30e4925df3881a2ace65ba6619019e74c0c2f"
+note = "candidate: 2 of 2 messages in the last 7 days, $561523 in all, first seen 2026-12-11"
+

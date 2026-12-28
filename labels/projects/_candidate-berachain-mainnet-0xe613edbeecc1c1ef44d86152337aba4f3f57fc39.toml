@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown 0xe613edbe"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "berachain-mainnet"
+address = "0xe613edbeecc1c1ef44d86152337aba4f3f57fc39"
+note = "candidate: 2 of 2 messages in the last 7 days, $869098 in all, first seen 2026-10-29"
+

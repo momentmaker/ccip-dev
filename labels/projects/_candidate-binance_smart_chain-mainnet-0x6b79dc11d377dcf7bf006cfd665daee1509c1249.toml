@@ -1,0 +1,15 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "ChainlinkAdapter"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "binance_smart_chain-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 2 of 4 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "ethereum-mainnet-arbitrum-1"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 2 of 4 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+

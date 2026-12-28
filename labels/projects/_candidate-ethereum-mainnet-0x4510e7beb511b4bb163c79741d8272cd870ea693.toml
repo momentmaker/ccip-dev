@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "MainnetBridgeSettler"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet"
+address = "0x4510e7beb511b4bb163c79741d8272cd870ea693"
+note = "candidate: 6 of 6 messages in the last 7 days, $355910 in all, first seen 2026-11-25"
+

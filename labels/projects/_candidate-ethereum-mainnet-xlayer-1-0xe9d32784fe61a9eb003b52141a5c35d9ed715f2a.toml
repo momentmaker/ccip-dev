@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown 0xe9d32784"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet-xlayer-1"
+address = "0xe9d32784fe61a9eb003b52141a5c35d9ed715f2a"
+note = "candidate: 109 of 109 messages in the last 7 days, $19125 in all, first seen 2026-12-09"
+

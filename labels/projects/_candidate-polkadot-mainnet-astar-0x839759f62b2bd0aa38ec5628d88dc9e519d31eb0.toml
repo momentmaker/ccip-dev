@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "Unknown 0x839759f6"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "polkadot-mainnet-astar"
+address = "0x839759f62b2bd0aa38ec5628d88dc9e519d31eb0"
+note = "candidate: 73 of 73 messages in the last 7 days, $4946 in all, first seen 2026-11-28"
+

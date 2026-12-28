@@ -1,0 +1,50 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "ChainlinkAdapter"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 180 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "ethereum-mainnet-base-1"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 53 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "ethereum-mainnet-optimism-1"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 3 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "ethereum-mainnet-xlayer-1"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 2 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "robinhood-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 2 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "pharos-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 2 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "monad-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 2 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "plume-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 1 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+
+[[addresses]]
+chain = "avalanche-mainnet"
+address = "0x6b79dc11d377dcf7bf006cfd665daee1509c1249"
+note = "candidate: 1 of 246 messages in the last 7 days, $0 in all, first seen 2026-12-01"
+

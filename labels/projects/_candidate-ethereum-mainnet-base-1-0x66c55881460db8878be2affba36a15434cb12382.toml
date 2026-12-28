@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "YoCcipAdapter"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "ethereum-mainnet-base-1"
+address = "0x66c55881460db8878be2affba36a15434cb12382"
+note = "candidate: 2 of 2 messages in the last 7 days, $203303 in all, first seen 2026-08-24"
+

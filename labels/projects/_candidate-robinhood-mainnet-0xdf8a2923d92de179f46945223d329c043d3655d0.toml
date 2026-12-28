@@ -1,0 +1,10 @@
+# Draft from the weekly candidate pipeline. Fill in name, x and kind; set verified = true only with public proof.
+name = "ERC1967Proxy"
+kind = "unknown"
+verified = false
+
+[[addresses]]
+chain = "robinhood-mainnet"
+address = "0xdf8a2923d92de179f46945223d329c043d3655d0"
+note = "candidate: 84 of 84 messages in the last 7 days, $0 in all, first seen 2026-12-11"
+
